@@ -1,0 +1,88 @@
+#!/bin/bash
+# Boot script for the honeypot (Amazon Linux 2023, ARM), rendered by Terraform's templatefile.
+# Only bucket, cowrie_image and hostname are filled in. The shell below never uses the
+# brace form of a variable, so nothing else needs escaping.
+set -euo pipefail
+
+dnf -y upgrade --security
+dnf -y install docker
+systemctl enable --now docker
+
+# No real SSH daemon: port 22 belongs to Cowrie, and admin access is SSM only.
+systemctl disable --now sshd.socket sshd.service || true
+
+# A named volume starts as a copy of the image's var/ (with its owner, uid 999), which a
+# bind-mounted empty directory wouldn't be.
+docker volume create cowrie-var
+docker run -d --name cowrie --restart always \
+  --cap-drop ALL --security-opt no-new-privileges \
+  --pids-limit 256 --memory 512m \
+  --log-driver local --log-opt max-size=10m \
+  -p 22:2222 -p 23:2223 \
+  -v cowrie-var:/cowrie/cowrie-git/var \
+  -e COWRIE_TELNET_ENABLED=yes \
+  -e COWRIE_HONEYPOT_LOGTYPE=rotating \
+  -e COWRIE_HONEYPOT_HOSTNAME='${hostname}' \
+  -e COWRIE_HONEYPOT_DOWNLOAD_LIMIT_SIZE=5242880 \
+  -e COWRIE_HONEYPOT_TTYLOG_MIN_FREE=1073741824 \
+  '${cowrie_image}'
+
+cat > /usr/local/bin/honeylab-ship <<'SHIP'
+#!/bin/bash
+# Hourly: closed daily logs go up once, today's log is re-sent (bucket versioning keeps each
+# copy), downloads are deleted once Cowrie has logged their hash.
+set -euo pipefail
+var=/var/lib/docker/volumes/cowrie-var/_data
+logs=$var/log/cowrie
+dest=s3://${bucket}/cowrie
+token=$(curl -sf -X PUT -H "X-aws-ec2-metadata-token-ttl-seconds: 60" http://169.254.169.254/latest/api/token)
+instance=$(curl -sf -H "X-aws-ec2-metadata-token: $token" http://169.254.169.254/latest/meta-data/instance-id)
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+
+for f in "$logs"/cowrie.json.*; do
+  [ -f "$f" ] || continue
+  case "$f" in *.shipped) continue ;; esac
+  [ -e "$f.shipped" ] && continue
+  gzip -c "$f" > "$tmp"
+  aws s3 cp --only-show-errors "$tmp" "$dest/daily/$instance/$(basename "$f").gz"
+  touch "$f.shipped"
+done
+
+if [ -f "$logs/cowrie.json" ]; then
+  gzip -c "$logs/cowrie.json" > "$tmp"
+  aws s3 cp --only-show-errors "$tmp" "$dest/live/$instance/cowrie.json.gz"
+fi
+
+# Keep a week locally in case S3 was unreachable; the bucket is the record.
+find "$logs" -name 'cowrie.json.*' -mtime +7 -delete
+find "$var/lib/cowrie/downloads" -type f -mmin +60 -delete 2>/dev/null || true
+find "$var/lib/cowrie/tty" -type f -mtime +7 -delete 2>/dev/null || true
+SHIP
+chmod 0750 /usr/local/bin/honeylab-ship
+
+cat > /etc/systemd/system/honeylab-ship.service <<'UNIT'
+[Unit]
+Description=Ship Cowrie logs to S3
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/honeylab-ship
+UNIT
+
+cat > /etc/systemd/system/honeylab-ship.timer <<'UNIT'
+[Unit]
+Description=Ship Cowrie logs to S3 every hour
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now honeylab-ship.timer

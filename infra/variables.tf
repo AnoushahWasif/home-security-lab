@@ -57,6 +57,12 @@ variable "honeypot_hostname" {
   description = "Hostname the fake shell shows. Cowrie's default (svr04) is a well-known giveaway."
   type        = string
   default     = "web-prod-02"
+
+  # It's pasted into the boot script, so only hostname characters get through.
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9-]{0,30}$", var.honeypot_hostname))
+    error_message = "honeypot_hostname must be 1-31 lower-case letters, digits or hyphens."
+  }
 }
 
 variable "log_retention_days" {
