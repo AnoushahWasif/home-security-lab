@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+
+# Tooling
+.pytest_cache/
+.ruff_cache/
+
+# Honeypot logs hold attacker IPs and whatever they typed: never committed.
+# Only redacted fixtures under tests/fixtures/ and aggregate reports go in git.
+data/
+
+# Terraform
+infra/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+
+# Local env
+.env
+.DS_Store
+.vscode/
+.idea/
