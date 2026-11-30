@@ -1,0 +1,6 @@
+* text=auto
+# The boot script runs on Linux: a Windows checkout with CRLF endings would break it
+# ("set: pipefail\r: invalid option") the moment Terraform is applied from Windows.
+*.tftpl text eol=lf
+*.sh text eol=lf
+*.tf text eol=lf
