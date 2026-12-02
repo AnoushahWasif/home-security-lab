@@ -2,8 +2,10 @@
 
 resource "aws_sns_topic" "alerts" {
   name = "${var.name}-alerts"
-  # AWS-managed key: encrypted at rest at no extra cost.
-  kms_master_key_id = "alias/aws/sns"
+  # Not encrypted with a KMS key on purpose. CloudWatch alarms can't publish to a topic
+  # under the AWS-managed alias/aws/sns key (its policy can't be changed to let them), so
+  # the status alarm would fail silently. A customer key would cost ~10% of the budget to
+  # protect a message that holds only an alarm name and an instance ID.
 }
 
 resource "aws_sns_topic_subscription" "email" {
