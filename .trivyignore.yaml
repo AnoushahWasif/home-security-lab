@@ -2,34 +2,34 @@
 # attacked, so some "open to the world" findings are the design, not a mistake.
 misconfigurations:
   - id: AWS-0107
-    paths: ["infra/honeypot.tf"]
+    paths: ["**/honeypot.tf"]
     statement: >-
       SSH from anywhere is the point: it's Cowrie's fake shell, not a real sshd. The box
       has no SSH key and no real admin port; it's managed through SSM only.
   - id: AWS-0104
-    paths: ["infra/honeypot.tf"]
+    paths: ["**/honeypot.tf"]
     statement: >-
       Egress is only TCP 80 and 443. Cowrie's fake wget/curl fetch attackers' files from
       arbitrary hosts, and SSM, S3 and the image pull have no fixed IP ranges. Every other
       port is closed, so an escape can't SSH-scan or brute-force anyone; flow logs record
       all of it.
   - id: AWS-0136
-    paths: ["infra/alarms.tf"]
+    paths: ["**/alarms.tf"]
     statement: >-
       CloudWatch alarms can't publish to a topic under the AWS-managed SNS key, and a
       customer key costs ~$1/month (10% of the budget) to protect an alarm name and an
       instance ID.
   - id: AWS-0095
-    paths: ["infra/alarms.tf"]
+    paths: ["**/alarms.tf"]
     statement: Same topic and reason as AWS-0136.
   - id: AWS-0132
-    paths: ["infra/logs.tf"]
+    paths: ["**/logs.tf"]
     statement: >-
       SSE-S3 (AES256). A customer KMS key would need its own policy for VPC flow-log
       delivery and costs ~$1/month plus requests; the bucket is private, TLS-only, and the
       honeypot role can only PutObject under cowrie/.
   - id: AWS-0089
-    paths: ["infra/logs.tf"]
+    paths: ["**/logs.tf"]
     statement: >-
       Server access logs for the log bucket would need a second bucket (and then logs for
       that one). Writes come only from the honeypot role and flow-log delivery, and S3
