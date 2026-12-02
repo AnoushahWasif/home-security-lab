@@ -131,11 +131,18 @@ def test_huge_line_is_rejected_before_parsing():
     assert reason(line(input="A" * MAX_LINE_BYTES)) == "line too long"
 
 
-def test_deep_nesting_is_rejected():
-    # 40 KB, under the line cap, but far past Python's recursion limit.
+def test_deep_nesting_never_crashes():
+    # 40 KB, under the line cap. Older Pythons hit their recursion limit on this (the line
+    # is rejected); newer ones parse it, and the unknown field is dropped. Either way the
+    # RecursionError never escapes.
     deep = line()[:-1] + ', "x": ' + "[" * 20_000 + "]" * 20_000 + "}"
     assert len(deep) < MAX_LINE_BYTES
-    assert reason(deep) == "line is nested too deeply"
+    try:
+        event = parse_line(deep)
+    except EventError as exc:
+        assert str(exc) == "line is nested too deeply"
+    else:
+        assert "x" not in event.data and event.text("input") == "uname -a"
 
 
 def test_long_command_is_cut_and_marked():
