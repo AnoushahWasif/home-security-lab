@@ -9,8 +9,8 @@ dnf -y install docker
 systemctl enable --now docker
 
 # No real SSH daemon: port 22 belongs to Cowrie, and admin access is SSM only.
-# One unit per call: given a unit that doesn't exist, systemctl changes neither, and sshd
-# would keep port 22. Then the -p 22 below must fail, rather than Cowrie silently missing.
+# One unit per call: if either unit doesn't exist, a combined call changes neither, sshd
+# keeps port 22, and Cowrie can't start.
 for unit in sshd.socket sshd.service; do
   systemctl disable --now "$unit" 2>/dev/null || true
 done
