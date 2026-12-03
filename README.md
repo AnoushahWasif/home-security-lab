@@ -4,7 +4,7 @@ An SSH honeypot in the cloud, and a pipeline that turns what attackers do there 
 
 Anything listening on port 22 of a public IP gets attacked within hours: password guessing, then scripts that add SSH keys, kill rival miners and download botnet malware. This project catches those sessions in a fake shell (Cowrie), and turns each one into an incident: what was tried, which MITRE ATT&CK techniques that matches, what was downloaded (hash only, never run), and whether it's part of a campaign seen before.
 
-**Status:** in progress (day 1: architecture, to be agreed before code). Nothing is deployed.
+**Status:** in progress. The infrastructure is written and checked in CI (not deployed yet); the pipeline reads Cowrie logs into sessions.
 
 ## Planned
 
@@ -18,6 +18,10 @@ Anything listening on port 22 of a public IP gets attacked within hours: passwor
 ```bash
 uv sync
 make lint test
+
+# Summarise the sessions in Cowrie logs (plain or .gz, files or folders).
+# Attacker IPs are never printed.
+uv run honeylab sessions data/ --list
 ```
 
 ## Architecture
