@@ -109,6 +109,43 @@ def _tokens(line: str) -> list[str | None]:
     return out
 
 
+# Programs that run the rest of their arguments as a command. Bots use them to dodge
+# a missing tool (busybox wget) or a hangup (nohup), not to change what runs.
+_PREFIXES = {"sudo", "nohup", "nice", "exec", "command", "time", "busybox", "env", "setsid"}
+_SHELLS = {"sh", "bash", "ash", "dash", "zsh", "ksh"}
+MAX_DEPTH = 3
+
+
+def _unwrap(cmd: SimpleCommand, depth: int) -> list[SimpleCommand]:
+    argv = list(cmd.argv)
+    while argv:
+        name = argv[0].rsplit("/", 1)[-1]
+        if name in _PREFIXES:
+            argv.pop(0)
+            # Their own options (sudo -u root, nice -n 19, env A=B) come before the command.
+            while argv and (argv[0].startswith("-") or "=" in argv[0]):
+                takes_value = argv.pop(0) in ("-u", "-n", "-g")
+                if takes_value and argv:
+                    argv.pop(0)
+        elif name == "timeout" and len(argv) > 2:
+            argv = argv[2:]  # timeout 30 cmd ...
+        elif name in _SHELLS and "-c" in argv[1:-1] and depth < MAX_DEPTH:
+            script = argv[argv.index("-c") + 1]
+            return [cmd] + commands_in(script, depth + 1)
+        else:
+            break
+    if not argv:
+        return [cmd]
+    return [SimpleCommand(tuple(argv), cmd.redirects)]
+
+
+def commands_in(line: str, depth: int = 0) -> list[SimpleCommand]:
+    """Like split_commands, with wrappers removed (`busybox wget x` is `wget x`) and the
+    script inside `sh -c "..."` split too, up to MAX_DEPTH shells deep. A shell running a
+    script is kept as a command as well as what it runs."""
+    return [inner for cmd in split_commands(line) for inner in _unwrap(cmd, depth)]
+
+
 def split_commands(line: str) -> list[SimpleCommand]:
     """Every simple command in the line, in order. Empty pieces are skipped."""
     commands: list[SimpleCommand] = []
