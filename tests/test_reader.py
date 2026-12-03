@@ -1,0 +1,153 @@
+import gzip
+import io
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from honeylab import cli, reader
+from honeylab.events import MAX_LINE_BYTES
+from honeylab.reader import ReadStats, log_files, read_events
+
+FIXTURE = Path(__file__).parent / "fixtures" / "synthetic.jsonl"
+LINES = FIXTURE.read_bytes().splitlines(keepends=True)
+
+
+@pytest.fixture
+def logs(tmp_path: Path) -> Path:
+    """The fixture laid out like the bucket: one closed daily file and two hourly live
+    snapshots of today's growing log, which repeat each other."""
+    daily = tmp_path / "daily" / "i-0abc"
+    live = tmp_path / "live" / "i-0abc"
+    daily.mkdir(parents=True)
+    live.mkdir(parents=True)
+    (daily / "cowrie.json.2026-11-30.gz").write_bytes(gzip.compress(b"".join(LINES[:12])))
+    (live / "cowrie.json.gz").write_bytes(gzip.compress(b"".join(LINES[12:])))
+    (live / "cowrie.json").write_bytes(b"".join(LINES[12:14]))  # an older, shorter copy
+    (daily / "cowrie.json.2026-11-29.shipped").write_bytes(b"")
+    (tmp_path / "notes.txt").write_text("not a log")
+    return tmp_path
+
+
+def test_finds_logs_and_skips_markers(logs):
+    names = [p.name for p in log_files([logs])]
+    assert names == ["cowrie.json.2026-11-30.gz", "cowrie.json", "cowrie.json.gz"]
+
+
+def test_reads_gzip_and_plain_and_drops_repeats(logs):
+    stats = ReadStats()
+    events = read_events([logs], stats)
+    assert len(events) == 15
+    assert stats.files == 3 and stats.duplicates == 2 and stats.problems == []
+
+
+def test_reading_twice_gives_the_same_events(logs):
+    assert read_events([logs, logs / "live"]) == read_events([logs])
+
+
+def test_gzip_detected_by_content_not_name(tmp_path):
+    (tmp_path / "cowrie.json").write_bytes(gzip.compress(FIXTURE.read_bytes()))
+    assert len(read_events([tmp_path])) == 15
+
+
+def test_endless_line_is_skipped_and_the_rest_read(tmp_path):
+    huge = b'{"input": "' + b"A" * (5 * MAX_LINE_BYTES) + b'"}\n'
+    (tmp_path / "cowrie.json").write_bytes(LINES[0] + huge + LINES[1])
+    stats = ReadStats()
+    assert len(read_events([tmp_path], stats)) == 2
+    assert stats.parse.rejected == {"line too long": 1}
+
+
+def test_endless_line_without_newline_at_end_of_file(tmp_path):
+    (tmp_path / "cowrie.json").write_bytes(LINES[0] + b"x" * (3 * MAX_LINE_BYTES))
+    stats = ReadStats()
+    assert len(read_events([tmp_path], stats)) == 1
+    assert stats.parse.rejected == {"line too long": 1}
+
+
+def test_gzip_bomb_stops_at_the_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(reader, "MAX_FILE_BYTES", 10_000)
+    bomb = b"".join(LINES) + b"\n" * 1_000_000
+    (tmp_path / "cowrie.json.gz").write_bytes(gzip.compress(bomb))
+    stats = ReadStats()
+    events = read_events([tmp_path], stats)
+    assert len(events) == 15  # what came before the padding is kept
+    assert stats.problems == [("cowrie.json.gz", "over the size cap, rest skipped")]
+
+
+def test_corrupt_gzip_keeps_what_was_read(tmp_path):
+    data = gzip.compress(FIXTURE.read_bytes() * 50)
+    (tmp_path / "cowrie.json.gz").write_bytes(data[: len(data) // 2])
+    stats = ReadStats()
+    read_events([tmp_path], stats)
+    assert stats.problems == [("cowrie.json.gz", "unreadable or corrupt, rest skipped")]
+
+
+# --- honeylab sessions -------------------------------------------------------------------
+
+
+def run(*argv: str) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    code = cli.main(list(argv), out, err)
+    return code, out.getvalue(), err.getvalue()
+
+
+def test_sessions_summary(logs):
+    code, out, _ = run("sessions", str(logs))
+    assert code == 0
+    assert "lines 17, lines rejected 0, events 15 (repeats dropped 2)" in out
+    assert "sessions 2 (ssh 1, telnet 1), partial 0, logged in 1" in out
+    assert "login attempts 4 (accepted 1), commands 3, downloads 1 (failed 0)" in out
+
+
+def test_sessions_list(logs):
+    code, out, _ = run("sessions", str(logs), "--list")
+    assert code == 0
+    assert "2026-11-30 10:00:00 a1b2c3d4e5f6 ssh        9.1     1/3     3   1  SSH-2.0-Go" in out
+
+
+def test_output_never_contains_ip_addresses(logs):
+    _, out, _ = run("sessions", str(logs), "--list")
+    for ip in ("203.0.113.7", "2001:db8::42", "198.51.100.20", "10.42.0.10"):
+        assert ip not in out
+
+
+def test_hostile_client_version_is_escaped(tmp_path):
+    hostile = json.loads(LINES[1])
+    hostile["version"] = "SSH-2.0-\x1b]0;pwned\x07\x1b[2J"
+    (tmp_path / "cowrie.json").write_bytes(LINES[0] + json.dumps(hostile).encode() + b"\n")
+    _, out, _ = run("sessions", str(tmp_path), "--list")
+    assert "\x1b" not in out and "\x07" not in out
+    assert "SSH-2.0-\\x1b]0;pwned\\x07\\x1b[2J" in out
+
+
+def test_rejected_lines_reported_by_reason(tmp_path):
+    (tmp_path / "cowrie.json").write_bytes(LINES[0] + b"garbage\n" + b"[]\n")
+    _, out, _ = run("sessions", str(tmp_path))
+    assert "rejected: line is not a JSON object: 1" in out
+    assert "rejected: line is not valid JSON: 1" in out
+    assert "garbage" not in out
+
+
+def test_partial_sessions_are_flagged(tmp_path):
+    (tmp_path / "cowrie.json").write_bytes(b"".join(LINES[3:8]))
+    _, out, _ = run("sessions", str(tmp_path), "--list")
+    assert "partial 1" in out and "* partial" in out
+
+
+def test_limit(logs):
+    _, out, _ = run("sessions", str(logs), "--list", "--limit", "1")
+    assert "0f0e0d0c0b0a" in out and "a1b2c3d4e5f6" not in out
+    assert "(1 older sessions not shown" in out
+
+
+def test_no_logs_is_an_error(tmp_path):
+    code, out, err = run("sessions", str(tmp_path))
+    assert code == 2 and "no Cowrie logs" in err and out == ""
+
+
+def test_copied_fixture_folder_works(tmp_path):
+    shutil.copy(FIXTURE, tmp_path / "cowrie.json")
+    code, out, _ = run("sessions", str(tmp_path))
+    assert code == 0 and "sessions 2" in out
