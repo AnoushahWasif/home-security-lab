@@ -147,6 +147,12 @@ def test_no_logs_is_an_error(tmp_path):
     assert code == 2 and "no Cowrie logs" in err and out == ""
 
 
+def test_missing_path_is_warned_about(logs):
+    code, out, err = run("sessions", str(logs), str(logs / "typo"))
+    assert code == 0 and "sessions 2" in out
+    assert "typo does not exist" in err
+
+
 def test_copied_fixture_folder_works(tmp_path):
     shutil.copy(FIXTURE, tmp_path / "cowrie.json")
     code, out, _ = run("sessions", str(tmp_path))

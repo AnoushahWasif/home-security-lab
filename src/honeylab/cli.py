@@ -76,6 +76,10 @@ def _table(sessions: list[Session], limit: int, out: TextIO) -> None:
 
 
 def _sessions(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    # A typo in one of several paths would otherwise quietly drop part of the data.
+    for path in args.paths:
+        if not path.exists():
+            print(f"honeylab: warning: {safe_text(str(path), 200)} does not exist", file=err)
     if not log_files(args.paths):
         print("honeylab: no Cowrie logs (cowrie.json*) found in the given paths", file=err)
         return 2
