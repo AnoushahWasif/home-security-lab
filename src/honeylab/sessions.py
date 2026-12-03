@@ -172,12 +172,12 @@ def build_sessions(events: Iterable[Event]) -> list[Session]:
         # whose connect is in the log.
         connects = [e for e in group if e.eventid == "cowrie.session.connect"]
         anchor = connects[0] if connects else group[0]
-        start = group[0].timestamp
+        kept = [e for e in group if e.src_ip == anchor.src_ip]
+        # Times come only from kept events, so a planted line can't stretch the session.
+        start = kept[0].timestamp
         session = Session(session_id, sensor, anchor.src_ip, start, start)
-        for event in group:
-            if event.src_ip != session.src_ip:
-                session.src_ip_conflicts += 1
-                continue
+        session.src_ip_conflicts = len(group) - len(kept)
+        for event in kept:
             _apply(session, event)
         sessions.append(session)
 

@@ -93,6 +93,7 @@ def test_planted_event_from_another_ip_is_counted_not_merged():
     assert session.src_ip == "203.0.113.7"
     assert [c.input for c in session.commands] == ["uname"]
     assert session.src_ip_conflicts == 1
+    assert session.start == T0 and session.events == 2  # the planted time isn't used
 
 
 def test_first_value_wins_for_one_off_fields():
