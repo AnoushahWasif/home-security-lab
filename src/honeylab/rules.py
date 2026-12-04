@@ -339,16 +339,35 @@ _POOLS = (
 )
 
 
+_MINER_HANDLERS = {"kill", "pkill", "killall", "tar", "unzip", "chmod", "cp", "mv", "rm"}
+_SEARCHES = {"grep", "egrep", "fgrep", "find", "locate", "which", "whereis"}
+
+
+def _miner_in(word: str) -> bool:
+    return any(m in word.lower() for m in _MINERS)
+
+
 @rule("T1496", "Resource Hijacking")
 def resource_hijacking(view: View) -> Iterator[Evidence]:
-    """Cryptomining: running or fetching a known miner, pointing anything at a mining
-    pool, or killing rival miners (bots clear the CPU for their own). Matched inside the
-    words of each command and its redirect targets, so a renamed miner is still caught by
-    its pool address (`./sshd -o gulf.moneroocean.stream:10128`)."""
+    """Cryptomining: running, fetching, unpacking or killing a known miner (bots kill
+    rivals to free the CPU), or pointing anything at a mining pool, which also catches a
+    renamed miner (`./sshd -o gulf.moneroocean.stream:10128`). A miner's name only counts
+    where something is done with it: `echo xmrig` is just a word. Searches (`grep pool`)
+    don't count either way."""
     for line, cmd in view.simple:
-        words = [w.lower() for w in (*cmd.argv, *(t for _, t in cmd.redirects))]
-        if any(m in w for w in words for m in _MINERS) or any(
-            p in w for w in words for p in _POOLS
+        if cmd.name in _SEARCHES:
+            continue
+        targets = [t for _, t in cmd.redirects]
+        handled = (
+            cmd.argv[0]
+            if cmd.name not in _MINER_HANDLERS | _FETCHERS | {"curl"}
+            else " ".join(cmd.args)
+        )
+        words = [w.lower() for w in (*cmd.argv, *targets)]
+        if (
+            _miner_in(handled)
+            or any(map(_miner_in, targets))
+            or any(p in w for w in words for p in _POOLS)
         ):
             yield _command(line)
     for download in view.session.downloads:
