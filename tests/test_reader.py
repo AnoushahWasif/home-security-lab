@@ -309,3 +309,39 @@ def test_show_names_the_campaign(tmp_path):
 def test_show_without_campaign(logs):
     _, out, _ = run("show", "a1b2", str(logs))
     assert "campaign" not in out
+
+
+# --- brute force across connections in the CLI -------------------------------------------
+
+
+def one_guess_per_connection(tmp_path: Path, guesses: int = 6) -> Path:
+    lines = []
+    for i in range(guesses):
+        base = {"session": f"{i:012x}", "src_ip": "198.51.100.9", "sensor": "web-prod-02"}
+        ts = f"2026-11-30T10:{i:02d}:00Z"
+        lines.append(
+            {**base, "eventid": "cowrie.session.connect", "timestamp": ts, "protocol": "ssh"}
+        )
+        lines.append(
+            {
+                **base,
+                "eventid": "cowrie.login.failed",
+                "timestamp": ts,
+                "username": "root",
+                "password": f"pw{i}",
+            }
+        )
+    (tmp_path / "cowrie.json").write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+    return tmp_path
+
+
+def test_sessions_counts_guessing_spread_over_connections(tmp_path):
+    _, out, _ = run("sessions", str(one_guess_per_connection(tmp_path)), "--list")
+    assert "  T1110.001       6  Brute Force: Password Guessing" in out
+    assert out.count("T1110.001") == 7  # the summary line and each of the six rows
+
+
+def test_show_explains_the_source_evidence(tmp_path):
+    _, out, _ = run("show", "000000000003", str(one_guess_per_connection(tmp_path)))
+    assert "source: 6 passwords for root over 6 connections from this source" in out
+    assert "198.51.100.9" not in out

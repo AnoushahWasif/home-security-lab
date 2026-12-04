@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TextIO
 
 from honeylab import __version__
-from honeylab.attack import Tag, tag_session
+from honeylab.attack import Tag, tag_sessions
 from honeylab.campaigns import Campaign, find_campaigns
 from honeylab.events import safe_text
 from honeylab.indicators import file_stats, installed_keys
@@ -102,7 +102,7 @@ def _sessions(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         return 2
     stats = ReadStats()
     sessions = build_sessions(read_events(args.paths, stats))
-    tags = [tag_session(s) for s in sessions]
+    tags = tag_sessions(sessions)
     _summary(stats, sessions, tags, out)
     if args.list:
         print(file=out)
@@ -113,7 +113,12 @@ def _sessions(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
 MAX_SHOWN = 50  # logins or commands printed per session; the rest are counted
 
 
-def _show_one(s: Session, out: TextIO, campaign: Campaign | None = None) -> None:
+def _tags_by_session(sessions: list[Session]) -> dict[int, list[Tag]]:
+    """Tags read across all sessions (so per-source brute force counts), by session."""
+    return {id(s): tags for s, tags in zip(sessions, tag_sessions(sessions), strict=True)}
+
+
+def _show_one(s: Session, out: TextIO, tags: list[Tag], campaign: Campaign | None = None) -> None:
     print(f"session {safe_text(s.id)} on {safe_text(s.sensor) or '?'}", file=out)
     if campaign:
         others = len(campaign.sessions) - 1
@@ -154,7 +159,6 @@ def _show_one(s: Session, out: TextIO, campaign: Campaign | None = None) -> None
                 f"    {key.fingerprint} {key.key_type} {safe_text(key.comment, 64)}".rstrip(),
                 file=out,
             )
-    tags = tag_session(s)
     print("  techniques:" if tags else "  techniques: none", file=out)
     for tag in tags:
         print(f"    {tag.technique.id} {tag.technique.name}  {tag.technique.url}", file=out)
@@ -174,10 +178,11 @@ def _show(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         print(f"honeylab: no session starting with {safe_text(wanted, 40)}", file=err)
         return 1
     campaign_of = {id(s): c for c in find_campaigns(sessions) for s in c.sessions}
+    tags_of = _tags_by_session(sessions)
     for i, s in enumerate(found):
         if i:
             print(file=out)
-        _show_one(s, out, campaign_of.get(id(s)))
+        _show_one(s, out, tags_of[id(s)], campaign_of.get(id(s)))
     return 0
 
 
@@ -209,7 +214,7 @@ def _link_text(kind: str, value: str) -> str:
     return f"{kind} {value[:19] if kind == 'key' else value[:16]}"
 
 
-def _campaign_detail(c: Campaign, out: TextIO) -> None:
+def _campaign_detail(c: Campaign, tags_of: dict[int, list[Tag]], out: TextIO) -> None:
     print(
         f"campaign {c.id}: {len(c.sessions)} sessions from {c.sources} sources, "
         f"{c.first_seen:%Y-%m-%d %H:%M} to {c.last_seen:%Y-%m-%d %H:%M} UTC",
@@ -230,7 +235,7 @@ def _campaign_detail(c: Campaign, out: TextIO) -> None:
             print(f"    {safe_text(line, 300)}", file=out)
     print("  sessions:", file=out)
     for s in c.sessions[:MAX_SHOWN]:
-        techniques = ",".join(t.technique.id for t in tag_session(s))
+        techniques = ",".join(t.technique.id for t in tags_of[id(s)])
         print(f"    {s.start:%Y-%m-%d %H:%M:%S} {safe_text(s.id)}  {techniques}", file=out)
     if len(c.sessions) > MAX_SHOWN:
         print(f"    ({len(c.sessions) - MAX_SHOWN} more)", file=out)
@@ -239,13 +244,15 @@ def _campaign_detail(c: Campaign, out: TextIO) -> None:
 def _campaigns(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     if not _logs_found(args.paths, err):
         return 2
-    found = find_campaigns(build_sessions(read_events(args.paths)))
+    sessions = build_sessions(read_events(args.paths))
+    found = find_campaigns(sessions)
+    tags_of = _tags_by_session(sessions)
     if args.id:
         wanted = [c for c in found if c.id.lower() == args.id.lower()]
         if not wanted:
             print(f"honeylab: no campaign {safe_text(args.id, 20)}", file=err)
             return 1
-        _campaign_detail(wanted[0], out)
+        _campaign_detail(wanted[0], tags_of, out)
         return 0
     if not found:
         print("no campaigns: no two sessions share a key, a file or a command shape", file=out)
@@ -258,7 +265,7 @@ def _campaigns(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     shown = found if args.limit <= 0 else found[: args.limit]
     for c in shown:
         kinds = sorted({kind for kind, _ in c.links}, key=["key", "file", "shape"].index)
-        techniques = sorted({t.technique.id for s in c.sessions for t in tag_session(s)})
+        techniques = sorted({t.technique.id for s in c.sessions for t in tags_of[id(s)]})
         print(
             f"{c.id:<10} {len(c.sessions):>8} {c.sources:>7}  {c.first_seen:%Y-%m-%d %H:%M}  "
             f"{c.last_seen:%Y-%m-%d %H:%M}  {'+'.join(kinds):<24} {','.join(techniques)}",

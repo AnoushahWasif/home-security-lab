@@ -69,12 +69,17 @@ def rule(technique_id: str, name: str) -> Callable[[Rule], Rule]:
     return register
 
 
-def tag_session(session: Session, rules: list[tuple[Technique, Rule]] | None = None) -> list[Tag]:
-    """Every technique with evidence in the session, by technique id."""
+def tag_session(
+    session: Session,
+    rules: list[tuple[Technique, Rule]] | None = None,
+    extra: dict[Technique, list[Evidence]] | None = None,
+) -> list[Tag]:
+    """Every technique with evidence in the session, by technique id. `extra` adds
+    evidence found outside the session (see tag_sessions)."""
     import honeylab.rules  # noqa: F401  (registers the rules; imported here to avoid a cycle)
 
     view = View(session)
-    found: dict[Technique, list[Evidence]] = {}
+    found: dict[Technique, list[Evidence]] = {t: list(e) for t, e in (extra or {}).items()}
     for technique, fn in RULES if rules is None else rules:
         evidence = list(fn(view))
         if evidence:
@@ -84,3 +89,20 @@ def tag_session(session: Session, rules: list[tuple[Technique, Rule]] | None = N
         unique = sorted(set(evidence), key=lambda e: (e.timestamp, e.kind, e.detail))
         tags.append(Tag(technique, tuple(unique[:MAX_EVIDENCE]), len(unique)))
     return sorted(tags, key=lambda t: t.technique.id)
+
+
+def tag_sessions(sessions: list[Session]) -> list[list[Tag]]:
+    """Tags for each session, read together: on top of each session's own evidence, a
+    source's guessing or spraying across connections (honeylab.bruteforce) is evidence
+    in every session it involved."""
+    import honeylab.rules  # noqa: F401  (registers the rules)
+    from honeylab.bruteforce import source_findings
+
+    techniques = {technique.id: technique for technique, _ in RULES}
+    extra: dict[tuple[str, str], dict[Technique, list[Evidence]]] = {}
+    for finding in source_findings(sessions):
+        technique = techniques[finding.technique_id]
+        evidence = Evidence(finding.first, "source", finding.describe())
+        for key in finding.sessions:
+            extra.setdefault(key, {}).setdefault(technique, []).append(evidence)
+    return [tag_session(s, extra=extra.get((s.sensor, s.id))) for s in sessions]
