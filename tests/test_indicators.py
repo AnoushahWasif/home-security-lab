@@ -40,3 +40,33 @@ def test_known_real_key_fingerprint():
 )
 def test_malformed_keys_have_no_fingerprint(key_type, material):
     assert key_fingerprint(key_type, material) is None
+
+
+def test_installed_key_from_an_authorized_keys_write():
+    from helpers import make_session
+
+    from honeylab.indicators import installed_keys
+
+    material = fake_key()
+    s = make_session([f'echo "ssh-ed25519 {material} mdrfckr" >> .ssh/authorized_keys'])
+    (key,) = installed_keys(s)
+    assert key.key_type == "ssh-ed25519" and key.comment == "mdrfckr"
+    assert key.fingerprint == key_fingerprint("ssh-ed25519", material)
+
+
+def test_keys_not_written_to_authorized_keys_are_ignored():
+    from helpers import make_session
+
+    from honeylab.indicators import installed_keys
+
+    assert installed_keys(make_session([f"echo ssh-ed25519 {fake_key()} > /tmp/k"])) == []
+
+
+def test_same_key_twice_is_one_indicator_and_junk_is_skipped():
+    from helpers import make_session
+
+    from honeylab.indicators import installed_keys
+
+    good = f"echo ssh-ed25519 {fake_key()} x >> ~/.ssh/authorized_keys"
+    junk = "echo ssh-ed25519 AAAAAAAAAAAAAAAAAAAAAAAAAAAA >> ~/.ssh/authorized_keys"
+    assert len(installed_keys(make_session([good, good, junk]))) == 1

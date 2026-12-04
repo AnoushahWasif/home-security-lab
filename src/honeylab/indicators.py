@@ -7,7 +7,14 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import re
 import struct
+from dataclasses import dataclass
+from datetime import datetime
+
+from honeylab.rules import writes
+from honeylab.sessions import Session
+from honeylab.shell import commands_in
 
 KEY_TYPES = (
     "ssh-rsa",
@@ -34,3 +41,32 @@ def key_fingerprint(key_type: str, material: str) -> str | None:
         return None
     digest = base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
     return f"SHA256:{digest}"
+
+
+@dataclass(frozen=True, slots=True)
+class InstalledKey:
+    timestamp: datetime
+    key_type: str
+    fingerprint: str
+    comment: str  # attacker text: show through safe_text
+
+
+_KEY_IN_TEXT = re.compile(
+    r"\b("
+    + "|".join(map(re.escape, KEY_TYPES))
+    + r") ([A-Za-z0-9+/]{20,}={0,2})(?: ([^\s'\"]{1,64}))?"
+)
+
+
+def installed_keys(session: Session) -> list[InstalledKey]:
+    """Keys in command lines that write to an authorized_keys file, once each."""
+    found: dict[str, InstalledKey] = {}
+    for line in session.commands:
+        if not any("authorized_keys" in p for cmd in commands_in(line.input) for p in writes(cmd)):
+            continue
+        for match in _KEY_IN_TEXT.finditer(line.input):
+            key_type, material, comment = match.group(1), match.group(2), match.group(3) or ""
+            fingerprint = key_fingerprint(key_type, material)
+            if fingerprint and fingerprint not in found:
+                found[fingerprint] = InstalledKey(line.timestamp, key_type, fingerprint, comment)
+    return list(found.values())
