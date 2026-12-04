@@ -95,15 +95,13 @@ def tag_sessions(sessions: list[Session]) -> list[list[Tag]]:
     """Tags for each session, read together: on top of each session's own evidence, a
     source's guessing or spraying across connections (honeylab.bruteforce) is evidence
     in every session it involved."""
+    import honeylab.rules  # noqa: F401  (registers the rules)
     from honeylab.bruteforce import source_findings
 
-    names = {
-        "T1110.001": "Brute Force: Password Guessing",
-        "T1110.003": "Brute Force: Password Spraying",
-    }
+    techniques = {technique.id: technique for technique, _ in RULES}
     extra: dict[tuple[str, str], dict[Technique, list[Evidence]]] = {}
     for finding in source_findings(sessions):
-        technique = Technique(finding.technique_id, names[finding.technique_id])
+        technique = techniques[finding.technique_id]
         evidence = Evidence(finding.first, "source", finding.describe())
         for key in finding.sessions:
             extra.setdefault(key, {}).setdefault(technique, []).append(evidence)
