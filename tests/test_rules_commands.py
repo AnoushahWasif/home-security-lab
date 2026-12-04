@@ -28,3 +28,28 @@ def test_writes(line, paths):
 
 def test_no_commands_no_command_tags():
     assert tags(make_session(["ls", "cd /tmp", "pwd", "exit"])) == {}
+
+
+# --- T1082 system information discovery --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "uname -a",
+        "cat /proc/cpuinfo | grep name | wc -l",
+        "grep -c ^processor /proc/cpuinfo",
+        "free -m",
+        "lscpu",
+        "/usr/bin/nproc",
+        "head -1 < /proc/meminfo",
+        "cat /etc/os-release",
+    ],
+)
+def test_discovery(line):
+    assert tags(make_session([line]))["T1082"] == [line]
+
+
+@pytest.mark.parametrize("line", ["ls /proc", "echo uname", "cat /etc/passwd", "cd /proc"])
+def test_not_discovery(line):
+    assert "T1082" not in tags(make_session([line]))

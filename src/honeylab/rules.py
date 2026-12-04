@@ -82,3 +82,27 @@ def writes(cmd: SimpleCommand) -> list[str]:
 
 def _command(line: Command) -> Evidence:
     return Evidence(line.timestamp, "command", line.input)
+
+
+# --- command rules -----------------------------------------------------------------------
+
+_DISCOVERY_PROGRAMS = {"uname", "lscpu", "nproc", "free", "uptime", "lspci", "dmidecode", "df"}
+_DISCOVERY_FILES = (
+    "/proc/cpuinfo",
+    "/proc/meminfo",
+    "/proc/version",
+    "/etc/os-release",
+    "/etc/issue",
+)
+
+
+@rule("T1082", "System Information Discovery")
+def system_information_discovery(view: View) -> Iterator[Evidence]:
+    """Asking what the machine is: CPU, memory, kernel, distribution. Bots do it to pick a
+    binary for the architecture, or to judge whether the box is worth mining on."""
+    for line, cmd in view.simple:
+        reads_info = any(a.startswith(_DISCOVERY_FILES) for a in cmd.args) or any(
+            t.startswith(_DISCOVERY_FILES) for op, t in cmd.redirects if op == "<"
+        )
+        if cmd.name in _DISCOVERY_PROGRAMS or reads_info:
+            yield _command(line)
