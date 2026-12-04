@@ -83,13 +83,19 @@ def _table(sessions: list[Session], tags: list[list[Tag]], limit: int, out: Text
         print("* partial: connect or close not in these logs", file=out)
 
 
-def _sessions(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+def _logs_found(paths: list[Path], err: TextIO) -> bool:
     # A typo in one of several paths would otherwise quietly drop part of the data.
-    for path in args.paths:
+    for path in paths:
         if not path.exists():
             print(f"honeylab: warning: {safe_text(str(path), 200)} does not exist", file=err)
-    if not log_files(args.paths):
+    if not log_files(paths):
         print("honeylab: no Cowrie logs (cowrie.json*) found in the given paths", file=err)
+        return False
+    return True
+
+
+def _sessions(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    if not _logs_found(args.paths, err):
         return 2
     stats = ReadStats()
     sessions = build_sessions(read_events(args.paths, stats))
@@ -145,8 +151,7 @@ def _show_one(s: Session, out: TextIO) -> None:
 
 
 def _show(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
-    if not log_files(args.paths):
-        print("honeylab: no Cowrie logs (cowrie.json*) found in the given paths", file=err)
+    if not _logs_found(args.paths, err):
         return 2
     wanted = args.session.lower()
     found = [s for s in build_sessions(read_events(args.paths)) if s.id.startswith(wanted)]

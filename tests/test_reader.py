@@ -206,3 +206,8 @@ def test_show_never_prints_the_source_address(logs):
 def test_show_unknown_session(logs):
     code, _, err = run("show", "ffff", str(logs))
     assert code == 1 and "no session starting with ffff" in err
+
+
+def test_show_warns_about_missing_paths_too(logs):
+    code, _, err = run("show", "a1b2", str(logs), str(logs / "typo"))
+    assert code == 0 and "typo does not exist" in err
