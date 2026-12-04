@@ -307,3 +307,50 @@ def disable_firewall(view: View) -> Iterator[Evidence]:
             )
         ):
             yield _command(line)
+
+
+# Miner program names, and substrings of mining-pool hosts. Lower-case; matched inside
+# each word of the command, so `./xmrig-6.21` and `pool.supportxmr.com:443` both count.
+_MINERS = (
+    "xmrig",
+    "xmr-stak",
+    "minerd",
+    "cpuminer",
+    "ccminer",
+    "nbminer",
+    "t-rex",
+    "phoenixminer",
+    "kdevtmpfsi",  # the Kinsing campaign's miner
+)
+_POOLS = (
+    "stratum+tcp://",
+    "stratum+ssl://",
+    "stratum2+tcp://",
+    "supportxmr",
+    "minexmr",
+    "moneroocean",
+    "nanopool",
+    "2miners",
+    "hashvault",
+    "c3pool",
+    "f2pool",
+    "nicehash",
+    "herominers",
+)
+
+
+@rule("T1496", "Resource Hijacking")
+def resource_hijacking(view: View) -> Iterator[Evidence]:
+    """Cryptomining: running or fetching a known miner, pointing anything at a mining
+    pool, or killing rival miners (bots clear the CPU for their own). Matched inside the
+    words of each command and its redirect targets, so a renamed miner is still caught by
+    its pool address (`./sshd -o gulf.moneroocean.stream:10128`)."""
+    for line, cmd in view.simple:
+        words = [w.lower() for w in (*cmd.argv, *(t for _, t in cmd.redirects))]
+        if any(m in w for w in words for m in _MINERS) or any(
+            p in w for w in words for p in _POOLS
+        ):
+            yield _command(line)
+    for download in view.session.downloads:
+        if download.url and any(m in download.url.lower() for m in _MINERS):
+            yield Evidence(download.timestamp, "download", download.url)
