@@ -12,7 +12,7 @@ from collections.abc import Iterator
 
 from honeylab.attack import Evidence, View, rule
 from honeylab.sessions import Command
-from honeylab.shell import SimpleCommand
+from honeylab.shell import SimpleCommand, commands_in
 
 GUESSING_MIN_PASSWORDS = 2
 
@@ -106,3 +106,35 @@ def system_information_discovery(view: View) -> Iterator[Evidence]:
         )
         if cmd.name in _DISCOVERY_PROGRAMS or reads_info:
             yield _command(line)
+
+
+_FETCHERS = {"wget", "tftp", "ftpget", "scp", "sftp", "rsync"}
+_CURL_SAVES = ("-o", "-O", "--output", "--remote-name")
+
+
+@rule("T1105", "Ingress Tool Transfer")
+def ingress_tool_transfer(view: View) -> Iterator[Evidence]:
+    """Fetching a file onto the box. Cowrie's own download records count too, so a fetch
+    hidden in a way the command parser misses is still caught when Cowrie performs it.
+    curl counts only when it saves or feeds a shell: `curl ipinfo.io` is a lookup."""
+    for line, cmd in view.simple:
+        if (
+            cmd.name in _FETCHERS
+            and cmd.args
+            or cmd.name == "curl"
+            and (
+                any(a.startswith(_CURL_SAVES) for a in cmd.args)
+                or writes(cmd)
+                or _piped_to_shell(line)
+            )
+        ):
+            yield _command(line)
+    for download in view.session.downloads:
+        outcome = "failed" if download.failed else (download.shasum or "no hash")
+        yield Evidence(download.timestamp, "download", f"{download.url or '?'} ({outcome})")
+
+
+def _piped_to_shell(line: Command) -> bool:
+    """`curl http://x/s | sh`: the line pipes into a shell."""
+    names = [c.name for c in commands_in(line.input)]
+    return any(n in ("sh", "bash", "ash", "dash") for n in names[1:])
