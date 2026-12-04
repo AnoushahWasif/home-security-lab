@@ -10,11 +10,12 @@ from typing import TextIO
 
 from honeylab import __version__
 from honeylab.attack import Tag, tag_session
-from honeylab.campaigns import find_campaigns
+from honeylab.campaigns import Campaign, find_campaigns
 from honeylab.events import safe_text
 from honeylab.indicators import file_stats, installed_keys
 from honeylab.reader import ReadStats, log_files, read_events
 from honeylab.sessions import Session, build_sessions
+from honeylab.shapes import session_shape
 
 
 def _summary(stats: ReadStats, sessions: list[Session], tags: list[list[Tag]], out: TextIO) -> None:
@@ -203,10 +204,44 @@ def _link_text(kind: str, value: str) -> str:
     return f"{kind} {value[:19] if kind == 'key' else value[:16]}"
 
 
+def _campaign_detail(c: Campaign, out: TextIO) -> None:
+    print(
+        f"campaign {c.id}: {len(c.sessions)} sessions from {c.sources} sources, "
+        f"{c.first_seen:%Y-%m-%d %H:%M} to {c.last_seen:%Y-%m-%d %H:%M} UTC",
+        file=out,
+    )
+    print(f"  id from: {_link_text(*c.anchor)}", file=out)
+    print("  linked by:", file=out)
+    for kind, value in sorted(c.links):
+        print(f"    {_link_text(kind, value)}", file=out)
+    clients = Counter((s.client_version or "?", s.hassh or "?") for s in c.sessions)
+    print("  clients (labels only, never used to link):", file=out)
+    for (version, hassh), n in clients.most_common(5):
+        print(f"    {n:>5}  {safe_text(version, 40)}  hassh {hassh}", file=out)
+    shape = next((session_shape(s) for s in c.sessions if not session_shape(s).trivial), None)
+    if shape:
+        print("  script (first session's shape):", file=out)
+        for line in shape.lines[:MAX_SHOWN]:
+            print(f"    {safe_text(line, 300)}", file=out)
+    print("  sessions:", file=out)
+    for s in c.sessions[:MAX_SHOWN]:
+        techniques = ",".join(t.technique.id for t in tag_session(s))
+        print(f"    {s.start:%Y-%m-%d %H:%M:%S} {safe_text(s.id)}  {techniques}", file=out)
+    if len(c.sessions) > MAX_SHOWN:
+        print(f"    ({len(c.sessions) - MAX_SHOWN} more)", file=out)
+
+
 def _campaigns(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     if not _logs_found(args.paths, err):
         return 2
     found = find_campaigns(build_sessions(read_events(args.paths)))
+    if args.id:
+        wanted = [c for c in found if c.id.lower() == args.id.lower()]
+        if not wanted:
+            print(f"honeylab: no campaign {safe_text(args.id, 20)}", file=err)
+            return 1
+        _campaign_detail(wanted[0], out)
+        return 0
     if not found:
         print("no campaigns: no two sessions share a key, a file or a command shape", file=out)
         return 0
@@ -277,6 +312,7 @@ def main(
     )
     campaigns.add_argument("paths", nargs="+", type=Path, help="log files or folders")
     campaigns.add_argument("--limit", type=int, default=50, help="campaigns to list (0: all)")
+    campaigns.add_argument("--id", help="show one campaign in detail")
 
     args = parser.parse_args(argv)
     if args.command == "sessions":
