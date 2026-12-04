@@ -116,6 +116,14 @@ _SHELLS = {"sh", "bash", "ash", "dash", "zsh", "ksh"}
 MAX_DEPTH = 3
 
 
+def _c_flag(argv: list[str]) -> int | None:
+    """Index of the option that carries -c (`-c`, `-lc`, `-xc`), if a script follows it."""
+    for i, arg in enumerate(argv[1:-1], start=1):
+        if arg.startswith("-") and not arg.startswith("--") and "c" in arg[1:]:
+            return i
+    return None
+
+
 def _unwrap(cmd: SimpleCommand, depth: int) -> list[SimpleCommand]:
     argv = list(cmd.argv)
     while argv:
@@ -129,9 +137,8 @@ def _unwrap(cmd: SimpleCommand, depth: int) -> list[SimpleCommand]:
                     argv.pop(0)
         elif name == "timeout" and len(argv) > 2:
             argv = argv[2:]  # timeout 30 cmd ...
-        elif name in _SHELLS and "-c" in argv[1:-1] and depth < MAX_DEPTH:
-            script = argv[argv.index("-c") + 1]
-            return [cmd] + commands_in(script, depth + 1)
+        elif name in _SHELLS and depth < MAX_DEPTH and (flag := _c_flag(argv)) is not None:
+            return [cmd] + commands_in(argv[flag + 1], depth + 1)
         else:
             break
     if not argv:

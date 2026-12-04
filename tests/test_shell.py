@@ -129,3 +129,12 @@ def test_nested_shells_stop_at_max_depth():
 def test_redirects_survive_unwrapping():
     (cmd,) = commands_in("busybox echo key >> .ssh/authorized_keys")
     assert cmd.name == "echo" and cmd.redirects == ((">>", ".ssh/authorized_keys"),)
+
+
+@pytest.mark.parametrize("line", ['bash -lc "wget http://x/a"', "sh -xc 'wget http://x/a'"])
+def test_combined_shell_flags_still_find_the_script(line):
+    assert "wget" in [c.name for c in commands_in(line)]
+
+
+def test_shell_running_a_file_is_not_a_script():
+    assert [c.name for c in commands_in("sh ./install.sh")] == ["sh"]
