@@ -13,6 +13,7 @@ from honeylab.attack import Tag, tag_sessions
 from honeylab.campaigns import Campaign, find_campaigns
 from honeylab.events import safe_text
 from honeylab.indicators import file_stats, installed_keys
+from honeylab.origins import TableError, count_by, load_table, table_path
 from honeylab.reader import ReadStats, log_files, read_events
 from honeylab.redact import defang
 from honeylab.sessions import Session, build_sessions
@@ -282,6 +283,40 @@ def _campaigns(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     return 0
 
 
+def _sources(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    if not _logs_found(args.paths, err):
+        return 2
+    path = table_path(args.table)
+    if path is None:
+        print(
+            "honeylab: no network table. Download ip2asn-combined.tsv.gz from "
+            "iptoasn.com into data/, or pass --table (see README)",
+            file=err,
+        )
+        return 2
+    try:
+        table = load_table(path)
+    except TableError as exc:
+        print(f"honeylab: {exc}", file=err)
+        return 2
+    counts = count_by(build_sessions(read_events(args.paths)), table, by=args.by)
+    label = "network" if args.by == "asn" else "country"
+    print(
+        f"{label:<40} {'sessions':>8} {'sources':>7} {'logins':>7} {'logged in':>9}",
+        file=out,
+    )
+    shown = counts if args.limit <= 0 else counts[: args.limit]
+    for c in shown:
+        print(
+            f"{safe_text(c.key, 40):<40} {c.sessions:>8} {c.sources:>7} "
+            f"{c.login_attempts:>7} {c.logged_in:>9}",
+            file=out,
+        )
+    if len(shown) < len(counts):
+        print(f"({len(counts) - len(shown)} more; --limit 0 for all)", file=out)
+    return 0
+
+
 def main(
     argv: list[str] | None = None, out: TextIO | None = None, err: TextIO | None = None
 ) -> int:
@@ -332,6 +367,20 @@ def main(
     campaigns.add_argument("--limit", type=int, default=50, help="campaigns to list (0: all)")
     campaigns.add_argument("--id", help="show one campaign in detail")
 
+    sources = commands.add_parser(
+        "sources",
+        help="where attacks come from: sessions by network or by country",
+        description="Count sessions, distinct sources and logins per network (AS) or per "
+        "country, from an offline table (iptoasn.com). Addresses are looked up locally "
+        "and counted, never printed.",
+    )
+    sources.add_argument("paths", nargs="+", type=Path, help="log files or folders")
+    sources.add_argument("--by", choices=("asn", "country"), default="asn")
+    sources.add_argument(
+        "--table", type=Path, help="ip2asn table (default: data/ or $HONEYLAB_ASN_TABLE)"
+    )
+    sources.add_argument("--limit", type=int, default=30, help="rows to list (0: all)")
+
     args = parser.parse_args(argv)
     if args.command == "sessions":
         return _sessions(args, out, err)
@@ -341,5 +390,7 @@ def main(
         return _downloads(args, out, err)
     if args.command == "campaigns":
         return _campaigns(args, out, err)
+    if args.command == "sources":
+        return _sources(args, out, err)
     parser.print_help(out)
     return 0

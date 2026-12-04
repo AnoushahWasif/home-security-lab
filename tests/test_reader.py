@@ -355,3 +355,39 @@ def test_show_defangs_urls_and_addresses(logs):
     assert "wget hxxp://198.51.100[.]20/x86" in out
     assert "download: hxxp://198.51.100[.]20/x86 (5e88" in out
     assert "http://" not in out and "198.51.100.20" not in out
+
+
+# --- honeylab sources --------------------------------------------------------------------
+
+
+def origin_table(tmp_path: Path) -> Path:
+    from test_origins import TABLE_LINES
+
+    path = tmp_path / "ip2asn.tsv"
+    path.write_text("\n".join(TABLE_LINES) + "\n")
+    return path
+
+
+def test_sources_by_network_and_country(logs, tmp_path, monkeypatch):
+    monkeypatch.delenv("HONEYLAB_ASN_TABLE", raising=False)
+    table = str(origin_table(tmp_path))
+    code, out, _ = run("sources", str(logs), "--table", table)
+    assert code == 0
+    assert "AS64502 EXAMPLE-CLOUD" in out and "AS64503 EXAMPLE-V6" in out
+    _, by_country, _ = run("sources", str(logs), "--table", table, "--by", "country")
+    assert by_country.splitlines()[0].startswith("country")
+    assert {"CN", "US"} <= {line.split()[0] for line in by_country.splitlines()[1:]}
+
+
+def test_sources_without_a_table(logs, tmp_path, monkeypatch):
+    monkeypatch.delenv("HONEYLAB_ASN_TABLE", raising=False)
+    monkeypatch.chdir(tmp_path)
+    code, _, err = run("sources", str(logs))
+    assert code == 2 and "iptoasn.com" in err
+
+
+def test_sources_with_a_broken_table(logs, tmp_path):
+    bad = tmp_path / "bad.tsv"
+    bad.write_text("nothing useful\n")
+    code, _, err = run("sources", str(logs), "--table", str(bad))
+    assert code == 2 and "bad.tsv has no usable ranges" in err
