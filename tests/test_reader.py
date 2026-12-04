@@ -299,3 +299,13 @@ def test_campaign_detail(tmp_path):
 def test_unknown_campaign(tmp_path):
     code, _, err = run("campaigns", str(two_bots_same_script(tmp_path)), "--id", "X-00000000")
     assert code == 1 and "no campaign X-00000000" in err
+
+
+def test_show_names_the_campaign(tmp_path):
+    _, out, _ = run("show", "a1b2", str(two_bots_same_script(tmp_path)))
+    assert "  campaign F-" in out and "(with 1 other sessions)" in out
+
+
+def test_show_without_campaign(logs):
+    _, out, _ = run("show", "a1b2", str(logs))
+    assert "campaign" not in out

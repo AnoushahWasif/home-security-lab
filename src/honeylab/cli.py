@@ -113,8 +113,11 @@ def _sessions(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
 MAX_SHOWN = 50  # logins or commands printed per session; the rest are counted
 
 
-def _show_one(s: Session, out: TextIO) -> None:
+def _show_one(s: Session, out: TextIO, campaign: Campaign | None = None) -> None:
     print(f"session {safe_text(s.id)} on {safe_text(s.sensor) or '?'}", file=out)
+    if campaign:
+        others = len(campaign.sessions) - 1
+        print(f"  campaign {campaign.id} (with {others} other sessions)", file=out)
     print(
         f"  {s.start:%Y-%m-%d %H:%M:%S} UTC, {s.duration:.1f}s, {safe_text(s.protocol or '?')}"
         + (", partial" if s.partial else ""),
@@ -165,14 +168,16 @@ def _show(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     if not _logs_found(args.paths, err):
         return 2
     wanted = args.session.lower()
-    found = [s for s in build_sessions(read_events(args.paths)) if s.id.startswith(wanted)]
+    sessions = build_sessions(read_events(args.paths))
+    found = [s for s in sessions if s.id.startswith(wanted)]
     if not found:
         print(f"honeylab: no session starting with {safe_text(wanted, 40)}", file=err)
         return 1
+    campaign_of = {id(s): c for c in find_campaigns(sessions) for s in c.sessions}
     for i, s in enumerate(found):
         if i:
             print(file=out)
-        _show_one(s, out)
+        _show_one(s, out, campaign_of.get(id(s)))
     return 0
 
 
