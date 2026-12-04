@@ -155,11 +155,12 @@ _CRON_PATHS = ("/etc/crontab", "/etc/cron.", "/var/spool/cron")
 
 @rule("T1053.003", "Scheduled Task/Job: Cron")
 def cron(view: View) -> Iterator[Evidence]:
-    """Installing a cron job so the malware restarts on its own. `crontab -l` only lists
-    jobs, so it's not tagged; `crontab -r` removes them all, which is tagged (bots wipe
+    """Installing a cron job so the malware restarts on its own. A bare `crontab` reads
+    the new table from standard input (`echo job | crontab`), so it counts. `crontab -l`
+    only lists jobs and isn't tagged; `crontab -r` removes them all and is (bots wipe
     rivals' jobs before adding their own)."""
     for line, cmd in view.simple:
-        listing_only = cmd.name == "crontab" and set(cmd.args) <= {"-l"}
+        listing_only = cmd.name == "crontab" and "-l" in cmd.args
         if (cmd.name == "crontab" and not listing_only) or any(
             p.startswith(_CRON_PATHS) for p in writes(cmd)
         ):
