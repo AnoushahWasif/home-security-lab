@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass
 
 from honeylab.sessions import Session
+from honeylab.shell import commands_in
 
 # URLs before bare addresses: a URL contains a host or an IP, and is replaced whole.
 _URL = re.compile(r"\b(?:https?|ftp|tftp)://[^\s'\"`;|&<>)]+", re.IGNORECASE)
@@ -57,8 +58,13 @@ def normalise(line: str) -> str:
     return " ".join(line.split())
 
 
-# A shape this small says nothing about who ran it: `exit`, `ls`, one short command.
-MIN_SHAPE_LINES = 2
+# Shapes that only look around (`uname -a; exit`, `cat /proc/cpuinfo`) are common to
+# unrelated botnets and say nothing about who ran them, so they can't link sessions.
+# A shape links only if it acts: runs anything else, or writes a file.
+_LOOK_ONLY = {
+    "cat", "cd", "echo", "exit", "free", "grep", "head", "history", "hostname", "id", "lscpu",
+    "ls", "nproc", "ps", "pwd", "tail", "top", "uname", "uptime", "w", "wc", "whoami",
+}  # fmt: skip
 MIN_SHAPE_CHARS = 30
 
 
@@ -68,9 +74,11 @@ class Shape:
 
     @property
     def trivial(self) -> bool:
-        """Too small to link sessions on its own."""
-        distinct = set(self.lines)
-        return len(distinct) < MIN_SHAPE_LINES and sum(map(len, distinct)) < MIN_SHAPE_CHARS
+        """Too small or too common to link sessions on its own."""
+        if sum(map(len, set(self.lines))) < MIN_SHAPE_CHARS:
+            return True
+        commands = [c for line in self.lines for c in commands_in(line)]
+        return all(c.name in _LOOK_ONLY and not c.redirects for c in commands)
 
     @property
     def digest(self) -> str:
