@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import gzip
 import ipaddress
+import os
 import re
 import zlib
 from bisect import bisect_right
@@ -135,3 +136,17 @@ def load_table(path: Path, stats: LoadStats | None = None) -> OriginTable:
     if not ranges:
         raise TableError(f"{path.name} has no usable ranges")
     return OriginTable(ranges)
+
+
+DEFAULT_TABLE = Path("data") / "ip2asn-combined.tsv.gz"
+TABLE_ENV = "HONEYLAB_ASN_TABLE"
+
+
+def table_path(explicit: Path | None = None) -> Path | None:
+    """Where the table is: the given path, else $HONEYLAB_ASN_TABLE, else
+    data/ip2asn-combined.tsv.gz if it exists. None when there's no table to use."""
+    if explicit is not None:
+        return explicit
+    if os.environ.get(TABLE_ENV):
+        return Path(os.environ[TABLE_ENV])
+    return DEFAULT_TABLE if DEFAULT_TABLE.is_file() else None

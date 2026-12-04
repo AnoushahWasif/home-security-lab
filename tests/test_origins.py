@@ -142,3 +142,19 @@ def test_endless_line_counts_against_the_cap(tmp_path, monkeypatch):
     (tmp_path / "t.tsv").write_text(TABLE_LINES[1] + "\n" + "x" * 200_000)
     with pytest.raises(origins.TableError, match="over"):
         origins.load_table(tmp_path / "t.tsv")
+
+
+def test_table_path_order(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from honeylab.origins import TABLE_ENV, table_path
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv(TABLE_ENV, raising=False)
+    assert table_path() is None
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "ip2asn-combined.tsv.gz").write_bytes(b"x")
+    assert table_path() == Path("data") / "ip2asn-combined.tsv.gz"
+    monkeypatch.setenv(TABLE_ENV, "/elsewhere/t.tsv")
+    assert table_path() == Path("/elsewhere/t.tsv")
+    assert table_path(Path("given.tsv")) == Path("given.tsv")
