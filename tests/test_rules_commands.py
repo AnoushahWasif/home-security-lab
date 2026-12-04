@@ -290,3 +290,26 @@ def test_disable_security_tools(line):
 )
 def test_not_disable_security_tools(line):
     assert "T1562.001" not in tags(make_session([line]))
+
+
+# --- T1562.004 disable firewall ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "iptables -F",
+        "iptables -P INPUT ACCEPT",
+        "ufw disable",
+        "systemctl stop firewalld",
+        "service iptables stop",
+        "nft flush ruleset",
+    ],
+)
+def test_disable_firewall(line):
+    assert tags(make_session([line]))["T1562.004"] == [line]
+
+
+@pytest.mark.parametrize("line", ["iptables -L", "ufw status", "systemctl status firewalld"])
+def test_not_disable_firewall(line):
+    assert "T1562.004" not in tags(make_session([line]))

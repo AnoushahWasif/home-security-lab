@@ -282,3 +282,27 @@ def disable_security_tools(view: View) -> Iterator[Evidence]:
             or any(_security_tool(p) and "uninstall" in p.lower() for p in cmd.argv)
         ):
             yield _command(line)
+
+
+_FIREWALLS = {"firewalld", "iptables", "ip6tables", "ufw", "nftables"}
+
+
+@rule("T1562.004", "Impair Defenses: Disable or Modify System Firewall")
+def disable_firewall(view: View) -> Iterator[Evidence]:
+    """Flushing the firewall or setting it to accept everything, or stopping it."""
+    for line, cmd in view.simple:
+        args = list(cmd.args)
+        if (
+            (cmd.name in ("iptables", "ip6tables") and set(args) & {"-F", "--flush", "-X"})
+            or (cmd.name in ("iptables", "ip6tables") and "-P" in args and "ACCEPT" in args)
+            or (cmd.name == "ufw" and args[:1] == ["disable"])
+            or (cmd.name == "nft" and args[:2] == ["flush", "ruleset"])
+            or (cmd.name == "systemctl" and set(args) & _STOP and set(args) & _FIREWALLS)
+            or (
+                cmd.name == "service"
+                and len(args) >= 2
+                and args[0] in _FIREWALLS
+                and args[1] == "stop"
+            )
+        ):
+            yield _command(line)
