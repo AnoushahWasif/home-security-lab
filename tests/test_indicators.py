@@ -70,3 +70,17 @@ def test_same_key_twice_is_one_indicator_and_junk_is_skipped():
     good = f"echo ssh-ed25519 {fake_key()} x >> ~/.ssh/authorized_keys"
     junk = "echo ssh-ed25519 AAAAAAAAAAAAAAAAAAAAAAAAAAAA >> ~/.ssh/authorized_keys"
     assert len(installed_keys(make_session([good, good, junk]))) == 1
+
+
+def test_indicators_collect_keys_and_file_hashes():
+    from helpers import T0, make_session
+
+    from honeylab.indicators import indicators
+    from honeylab.sessions import Download, Upload
+
+    s = make_session([f"echo ssh-ed25519 {fake_key()} >> ~/.ssh/authorized_keys"])
+    s.downloads = [Download(T0, "http://x/a", "a" * 64), Download(T0, "http://x/b", None, True)]
+    s.uploads = [Upload(T0, "b.sh", "b" * 64), Upload(T0, "a", "a" * 64)]
+    found = indicators(s)
+    assert len(found.keys) == 1
+    assert found.file_hashes == {"a" * 64, "b" * 64}

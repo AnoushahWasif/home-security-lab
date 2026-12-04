@@ -70,3 +70,17 @@ def installed_keys(session: Session) -> list[InstalledKey]:
             if fingerprint and fingerprint not in found:
                 found[fingerprint] = InstalledKey(line.timestamp, key_type, fingerprint, comment)
     return list(found.values())
+
+
+@dataclass(frozen=True, slots=True)
+class Indicators:
+    keys: tuple[InstalledKey, ...]
+    # SHA-256 of every file the session fetched (download) or sent (upload) that Cowrie
+    # saved. Failed fetches have no hash and aren't here.
+    file_hashes: frozenset[str]
+
+
+def indicators(session: Session) -> Indicators:
+    hashes = {d.shasum for d in session.downloads if d.shasum}
+    hashes |= {u.shasum for u in session.uploads if u.shasum}
+    return Indicators(tuple(installed_keys(session)), frozenset(hashes))
