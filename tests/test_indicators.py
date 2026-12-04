@@ -84,3 +84,37 @@ def test_indicators_collect_keys_and_file_hashes():
     found = indicators(s)
     assert len(found.keys) == 1
     assert found.file_hashes == {"a" * 64, "b" * 64}
+
+
+def test_file_stats_across_sessions():
+    from datetime import timedelta
+
+    from helpers import T0, make_session
+
+    from honeylab.indicators import file_stats
+    from honeylab.sessions import Download
+
+    a, b, c = make_session(), make_session(), make_session()
+    b.id, c.id, c.src_ip = "b" * 12, "c" * 12, "198.51.100.1"
+    a.downloads = [Download(T0, "http://198.51.100.20/x86", "a" * 64)]
+    b.downloads = [Download(T0 + timedelta(hours=1), "http://203.0.113.9:81/x86", "a" * 64)]
+    c.downloads = [
+        Download(T0, "http://h.example/y", "b" * 64),
+        Download(T0, "http://z/q", None, True),
+    ]
+    top, other = file_stats([a, b, c])
+    assert (top.shasum, top.sessions, top.sources, top.urls, top.hosts) == ("a" * 64, 2, 1, 2, 2)
+    assert top.last_seen - top.first_seen == timedelta(hours=1)
+    assert (other.sessions, other.sources, other.hosts) == (1, 1, 1)
+
+
+def test_file_stats_survives_odd_urls():
+    from helpers import T0, make_session
+
+    from honeylab.indicators import file_stats
+    from honeylab.sessions import Download
+
+    s = make_session()
+    s.downloads = [Download(T0, "not a url", "a" * 64), Download(T0, None, "a" * 64)]
+    (only,) = file_stats([s])
+    assert (only.urls, only.hosts) == (1, 0)

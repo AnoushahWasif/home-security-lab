@@ -11,6 +11,7 @@ import re
 import struct
 from dataclasses import dataclass
 from datetime import datetime
+from urllib.parse import urlsplit
 
 from honeylab.rules import writes
 from honeylab.sessions import Session
@@ -84,3 +85,44 @@ def indicators(session: Session) -> Indicators:
     hashes = {d.shasum for d in session.downloads if d.shasum}
     hashes |= {u.shasum for u in session.uploads if u.shasum}
     return Indicators(tuple(installed_keys(session)), frozenset(hashes))
+
+
+@dataclass(frozen=True, slots=True)
+class FileStats:
+    shasum: str
+    sessions: int
+    sources: int  # distinct source addresses, counted but never listed
+    first_seen: datetime
+    last_seen: datetime
+    urls: int  # distinct URLs it was fetched from
+    hosts: int  # distinct hosts in those URLs: many hosts, one hash = a botnet's mirrors
+
+
+def file_stats(sessions: list[Session]) -> list[FileStats]:
+    """Every downloaded file across sessions, most widely seen first."""
+    seen: dict[str, dict] = {}
+    for s in sessions:
+        for d in s.downloads:
+            if not d.shasum:
+                continue
+            entry = seen.setdefault(
+                d.shasum, {"sessions": set(), "sources": set(), "times": [], "urls": set()}
+            )
+            entry["sessions"].add((s.sensor, s.id))
+            entry["sources"].add(s.src_ip)
+            entry["times"].append(d.timestamp)
+            if d.url:
+                entry["urls"].add(d.url)
+    stats = [
+        FileStats(
+            shasum,
+            len(e["sessions"]),
+            len(e["sources"]),
+            min(e["times"]),
+            max(e["times"]),
+            len(e["urls"]),
+            len({urlsplit(u).hostname for u in e["urls"]} - {None}),
+        )
+        for shasum, e in seen.items()
+    ]
+    return sorted(stats, key=lambda f: (-f.sessions, f.first_seen, f.shasum))
