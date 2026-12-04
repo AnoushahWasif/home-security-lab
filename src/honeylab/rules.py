@@ -31,3 +31,17 @@ def password_guessing(view: View) -> Iterator[Evidence]:
     for attempts in by_user.values():
         if len({a.password for a in attempts}) >= GUESSING_MIN_PASSWORDS:
             yield from map(_login, attempts)
+
+
+SPRAYING_MIN_USERS = 3
+
+
+@rule("T1110.003", "Brute Force: Password Spraying")
+def password_spraying(view: View) -> Iterator[Evidence]:
+    """One password tried against several different usernames in the session."""
+    by_password = defaultdict(list)
+    for attempt in view.session.logins:
+        by_password[attempt.password].append(attempt)
+    for attempts in by_password.values():
+        if len({a.username for a in attempts}) >= SPRAYING_MIN_USERS:
+            yield from map(_login, attempts)
