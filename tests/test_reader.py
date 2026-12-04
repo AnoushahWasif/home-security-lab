@@ -101,6 +101,19 @@ def test_sessions_summary(logs):
     assert "login attempts 4 (accepted 1), commands 3, downloads 1 (failed 0)" in out
 
 
+def test_summary_counts_sessions_per_technique(logs):
+    _, out, _ = run("sessions", str(logs))
+    assert "techniques (sessions with each):" in out
+    assert "  T1105           1  Ingress Tool Transfer" in out
+    assert "T1110.003" not in out
+
+
+def test_no_techniques_no_heading(tmp_path):
+    (tmp_path / "cowrie.json").write_bytes(b"".join(LINES[12:]))  # the telnet session
+    _, out, _ = run("sessions", str(tmp_path))
+    assert "techniques" not in out
+
+
 def test_sessions_list(logs):
     code, out, _ = run("sessions", str(logs), "--list")
     assert code == 0

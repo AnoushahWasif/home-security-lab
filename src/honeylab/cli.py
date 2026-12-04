@@ -9,13 +9,13 @@ from pathlib import Path
 from typing import TextIO
 
 from honeylab import __version__
-from honeylab.attack import tag_session
+from honeylab.attack import Tag, tag_session
 from honeylab.events import safe_text
 from honeylab.reader import ReadStats, log_files, read_events
 from honeylab.sessions import Session, build_sessions
 
 
-def _summary(stats: ReadStats, sessions: list[Session], out: TextIO) -> None:
+def _summary(stats: ReadStats, sessions: list[Session], tags: list[list[Tag]], out: TextIO) -> None:
     parse = stats.parse
     print(
         f"files {stats.files}, lines {parse.lines}, lines rejected {parse.rejected_total}, "
@@ -45,20 +45,26 @@ def _summary(stats: ReadStats, sessions: list[Session], out: TextIO) -> None:
         f"forward requests {sum(len(s.forwards) for s in sessions)}",
         file=out,
     )
+    techniques = Counter((t.technique.id, t.technique.name) for found in tags for t in found)
+    if techniques:
+        print("techniques (sessions with each):", file=out)
+        for (tid, name), n in sorted(techniques.items(), key=lambda kv: (-kv[1], kv[0])):
+            print(f"  {tid:<10} {n:>6}  {name}", file=out)
     conflicts = sum(s.src_ip_conflicts for s in sessions)
     if conflicts:
         print(f"  warning: {conflicts} events disagreed with their session's source", file=out)
 
 
-def _table(sessions: list[Session], limit: int, out: TextIO) -> None:
+def _table(sessions: list[Session], tags: list[list[Tag]], limit: int, out: TextIO) -> None:
     # No source addresses here: this output gets pasted into issues and notes.
     print(
         f"{'start (UTC)':<19} {'session':<12} {'proto':<6} {'secs':>7} "
         f"{'logins':>7} {'cmds':>5} {'dl':>3}  {'client':<24} techniques",
         file=out,
     )
-    shown = sessions if limit <= 0 else sessions[-limit:]
-    for s in shown:
+    start = 0 if limit <= 0 else max(0, len(sessions) - limit)
+    shown = sessions[start:]
+    for s, found in zip(shown, tags[start:], strict=True):
         ok = sum(a.success for a in s.logins)
         flag = "*" if s.partial else " "
         print(
@@ -66,7 +72,7 @@ def _table(sessions: list[Session], limit: int, out: TextIO) -> None:
             f"{safe_text(s.protocol or '?', 6):<6} {s.duration:>7.1f}{flag}"
             f"{f'{ok}/{len(s.logins)}':>7} {len(s.commands):>5} {len(s.downloads):>3}  "
             f"{safe_text(s.client_version or '', 24):<24} "
-            f"{','.join(t.technique.id for t in tag_session(s))}",
+            f"{','.join(t.technique.id for t in found)}",
             file=out,
         )
     if len(shown) < len(sessions):
@@ -87,10 +93,11 @@ def _sessions(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         return 2
     stats = ReadStats()
     sessions = build_sessions(read_events(args.paths, stats))
-    _summary(stats, sessions, out)
+    tags = [tag_session(s) for s in sessions]
+    _summary(stats, sessions, tags, out)
     if args.list:
         print(file=out)
-        _table(sessions, args.limit, out)
+        _table(sessions, tags, args.limit, out)
     return 0
 
 
