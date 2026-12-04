@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from honeylab.sessions import Session
 
-# Order matters: URLs first (they contain hosts and IPs), then bare addresses.
+# URLs before bare addresses: a URL contains a host or an IP, and is replaced whole.
 _URL = re.compile(r"\b(?:https?|ftp|tftp)://[^\s'\"`;|&<>)]+", re.IGNORECASE)
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b")
 # Anything made of hex digits and colons is a candidate; only real IPv6 addresses (checked
