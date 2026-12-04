@@ -1,11 +1,4 @@
-from helpers import make_session
-
-from honeylab.attack import tag_session
-
-
-def tags(session) -> dict[str, list[str]]:
-    return {t.technique.id: [e.detail for e in t.evidence] for t in tag_session(session)}
-
+from helpers import make_session, tags
 
 # --- T1110.001 password guessing ---------------------------------------------------------
 

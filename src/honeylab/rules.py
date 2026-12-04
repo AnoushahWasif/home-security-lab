@@ -11,6 +11,8 @@ from collections import defaultdict
 from collections.abc import Iterator
 
 from honeylab.attack import Evidence, View, rule
+from honeylab.sessions import Command
+from honeylab.shell import SimpleCommand
 
 GUESSING_MIN_PASSWORDS = 2
 
@@ -59,3 +61,24 @@ def valid_accounts(view: View) -> Iterator[Evidence]:
     if after:
         yield _login(first)
         yield Evidence(after[0].timestamp, "command", after[0].input)
+
+
+# --- command helpers ---------------------------------------------------------------------
+
+
+def writes(cmd: SimpleCommand) -> list[str]:
+    """Paths the command writes to: redirect targets, tee's files, the destination of cp,
+    mv, install and ln, and files edited in place by sed -i."""
+    paths = [target for op, target in cmd.redirects if op in (">", ">>")]
+    files = [a for a in cmd.args if not a.startswith("-")]
+    if cmd.name == "tee":
+        paths += files
+    elif cmd.name in ("cp", "mv", "install", "ln") and len(files) >= 2:
+        paths.append(files[-1])
+    elif cmd.name == "sed" and any(a.startswith("-i") or a == "--in-place" for a in cmd.args):
+        paths += files[1:]  # the first non-option is the script
+    return paths
+
+
+def _command(line: Command) -> Evidence:
+    return Evidence(line.timestamp, "command", line.input)
