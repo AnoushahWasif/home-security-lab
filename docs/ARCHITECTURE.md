@@ -85,6 +85,8 @@ Attacker IPs are personal data in many places, and some belong to hacked home ro
 - The report and repo show only counts, ASNs and countries, never full IPs.
 - URLs in commands are shown defanged (`hxxp://1.2.3[.]4/x86`).
 - Tests use synthetic sessions, or real ones with IPs, keys and hostnames replaced.
+- Network and country come from an offline table (iptoasn.com), so addresses are never sent to a lookup service.
+- One guard (`honeylab.redact.find_addresses`) decides what counts as a live address; a test runs every command over logs with addresses in every attacker-controlled field and fails if any reaches the output. The report (day 7) must pass the same guard.
 
 ## Threat model (STRIDE)
 
@@ -128,6 +130,7 @@ The plan is to collect for 2 to 4 weeks, then `terraform destroy`: about $5 to $
 10. **Repeated events are expected and dropped on read** (day 3). The live log is re-sent hourly and its day is shipped again when it closes, so the reader drops any event identical to one already read (same sensor, session, type, time, source and fields). Simpler and safer than having the box track what it already sent.
 11. **Technique ids corrected while building the rules** (day 4). `chattr` is T1222.002 (permissions), not T1562; `.bashrc` edits are T1546.004, not T1037; RC scripts are T1037.004. Added T1136.001 (new accounts), T1546.004 and T1562.004 (firewall), which bots use often. Most bots try one password per connection, so guessing is also counted per source across all its connections (day 5); that finding is evidence in each session it involved.
 12. **The client fingerprint is a label, never a link** (day 5). HASSH and client version are shared by everything built on one SSH library (most Go bots look the same), so linking on them would merge unrelated botnets into one campaign. They're shown per campaign to describe it.
+13. **Sources never shown; other addresses defanged** (day 6). Attackers' own addresses (often hacked home routers) are counted and grouped by network and country, never printed. Addresses typed by attackers (download servers, ping targets) are shown defanged, the usual way to share indicators: readable, not a live link. The guard counts defanged forms as safe.
 
 ## Plan
 
