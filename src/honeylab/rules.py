@@ -45,3 +45,17 @@ def password_spraying(view: View) -> Iterator[Evidence]:
     for attempts in by_password.values():
         if len({a.username for a in attempts}) >= SPRAYING_MIN_USERS:
             yield from map(_login, attempts)
+
+
+@rule("T1078", "Valid Accounts")
+def valid_accounts(view: View) -> Iterator[Evidence]:
+    """A login was accepted and then used: at least one command after it. An accepted
+    login with nothing after it is a scanner checking credentials, not use of them."""
+    accepted = [a for a in view.session.logins if a.success]
+    if not accepted:
+        return
+    first = min(accepted, key=lambda a: a.timestamp)
+    after = [c for c in view.session.commands if c.timestamp >= first.timestamp]
+    if after:
+        yield _login(first)
+        yield Evidence(after[0].timestamp, "command", after[0].input)

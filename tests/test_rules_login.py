@@ -48,3 +48,25 @@ def test_guessing_and_spraying_can_both_hold():
     pairs = [("root", "123456"), ("admin", "123456"), ("pi", "123456"), ("root", "toor")]
     s = make_session(logins=[(u, p, False) for u, p in pairs])
     assert {"T1110.001", "T1110.003"} <= tags(s).keys()
+
+
+# --- T1078 valid accounts ----------------------------------------------------------------
+
+
+def test_accepted_login_then_commands_is_valid_accounts():
+    s = make_session(["uname -a", "w"], logins=[("root", "root", True)])
+    assert tags(s)["T1078"] == ["root / root (accepted)", "uname -a"]
+
+
+def test_accepted_login_without_commands_is_not_tagged():
+    assert "T1078" not in tags(make_session(logins=[("root", "root", True)]))
+
+
+def test_failed_logins_with_commands_are_not_valid_accounts():
+    # Can't happen in Cowrie; a doctored log mustn't produce the tag anyway.
+    s = make_session(["uname"], logins=[("root", "x", False)])
+    assert "T1078" not in tags(s)
+
+
+def test_harmless_session_gets_no_login_tags():
+    assert tags(make_session()) == {}
