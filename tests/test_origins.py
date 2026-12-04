@@ -83,3 +83,62 @@ def test_no_origin(address):
 
 def test_table_length():
     assert len(table()) == 5
+
+
+def test_load_plain_and_gzipped(tmp_path):
+    import gzip
+
+    from honeylab.origins import LoadStats, load_table
+
+    text = "\n".join([*TABLE_LINES, "garbage", ""]) + "\n"
+    (tmp_path / "plain.tsv").write_text(text)
+    (tmp_path / "packed.tsv.gz").write_bytes(gzip.compress(text.encode()))
+    for name in ("plain.tsv", "packed.tsv.gz"):
+        stats = LoadStats()
+        t = load_table(tmp_path / name, stats)
+        assert len(t) == 5 and t.lookup("203.0.113.7").asn == 64502
+        assert (stats.lines, stats.skipped) == (7, 2)
+
+
+def test_over_long_line_is_skipped(tmp_path):
+    from honeylab.origins import LoadStats, load_table
+
+    (tmp_path / "t.tsv").write_text(
+        TABLE_LINES[1] + "\n" + "x" * 5000 + "\n" + TABLE_LINES[3] + "\n"
+    )
+    stats = LoadStats()
+    assert len(load_table(tmp_path / "t.tsv", stats)) == 2 and stats.skipped == 1
+
+
+@pytest.mark.parametrize("content", [b"", b"garbage\nmore garbage\n", b"\x1f\x8b broken gzip"])
+def test_unusable_tables_raise(tmp_path, content):
+    from honeylab.origins import TableError, load_table
+
+    (tmp_path / "t.tsv").write_bytes(content)
+    with pytest.raises(TableError):
+        load_table(tmp_path / "t.tsv")
+
+
+def test_missing_table_raises(tmp_path):
+    from honeylab.origins import TableError, load_table
+
+    with pytest.raises(TableError, match="can't read missing.tsv"):
+        load_table(tmp_path / "missing.tsv")
+
+
+def test_oversized_table_raises(tmp_path, monkeypatch):
+    from honeylab import origins
+
+    monkeypatch.setattr(origins, "MAX_TABLE_BYTES", 100)
+    (tmp_path / "t.tsv").write_text("\n".join(TABLE_LINES * 10))
+    with pytest.raises(origins.TableError, match="over"):
+        origins.load_table(tmp_path / "t.tsv")
+
+
+def test_endless_line_counts_against_the_cap(tmp_path, monkeypatch):
+    from honeylab import origins
+
+    monkeypatch.setattr(origins, "MAX_TABLE_BYTES", 50_000)
+    (tmp_path / "t.tsv").write_text(TABLE_LINES[1] + "\n" + "x" * 200_000)
+    with pytest.raises(origins.TableError, match="over"):
+        origins.load_table(tmp_path / "t.tsv")

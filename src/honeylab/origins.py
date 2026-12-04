@@ -8,11 +8,14 @@ The table is iptoasn.com's ip2asn-combined.tsv (public domain): one range per li
 
 from __future__ import annotations
 
+import gzip
 import ipaddress
 import re
+import zlib
 from bisect import bisect_right
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 
 _COUNTRY = re.compile(r"[A-Z]{2}")
 MAX_NAME = 128
@@ -81,3 +84,54 @@ class OriginTable:
         if i < 0 or value > rows[i][1]:
             return None
         return rows[i][2]
+
+
+MAX_TABLE_BYTES = 256 * 1024 * 1024  # decompressed; the real table is about 30 MB
+MAX_TABLE_LINE = 1024
+
+
+@dataclass
+class LoadStats:
+    lines: int = 0
+    skipped: int = 0
+
+
+class TableError(ValueError):
+    """The table file can't be used: missing, too big, or nothing usable in it."""
+
+
+def load_table(path: Path, stats: LoadStats | None = None) -> OriginTable:
+    """Read an iptoasn table, plain or gzipped (detected by content)."""
+    stats = stats if stats is not None else LoadStats()
+    try:
+        with path.open("rb") as probe:
+            gzipped = probe.read(2) == b"\x1f\x8b"
+        opener = gzip.open if gzipped else open
+        ranges = []
+        read = 0
+        with opener(path, "rb") as stream:
+            while line := stream.readline(MAX_TABLE_LINE + 1):
+                read += len(line)
+                if read > MAX_TABLE_BYTES:
+                    raise TableError(f"{path.name} is over {MAX_TABLE_BYTES // 2**20} MB")
+                stats.lines += 1
+                parsed = (
+                    parse_range(line.decode("utf-8", "replace"))
+                    if len(line) <= MAX_TABLE_LINE
+                    else None
+                )
+                if parsed is None:
+                    stats.skipped += 1
+                    # Drop the rest of an over-long line in capped pieces, counted.
+                    while len(line) > MAX_TABLE_LINE and not line.endswith(b"\n"):
+                        line = stream.readline(MAX_TABLE_LINE + 1)
+                        read += len(line)
+                        if read > MAX_TABLE_BYTES:
+                            raise TableError(f"{path.name} is over {MAX_TABLE_BYTES // 2**20} MB")
+                    continue
+                ranges.append(parsed)
+    except (OSError, EOFError, zlib.error) as exc:
+        raise TableError(f"can't read {path.name}: {exc.__class__.__name__}") from None
+    if not ranges:
+        raise TableError(f"{path.name} has no usable ranges")
+    return OriginTable(ranges)
