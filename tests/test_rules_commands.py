@@ -142,3 +142,23 @@ def test_cron(line):
 @pytest.mark.parametrize("line", ["crontab -l", "cat /etc/crontab", "crontab"])
 def test_not_cron(line):
     assert "T1053.003" not in tags(make_session([line]))
+
+
+# --- T1037.004 RC scripts ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "echo /tmp/.x >> /etc/rc.local",
+        "cp /tmp/x /etc/init.d/sshd2",
+        "sed -i '/exit 0/i /tmp/.x' /etc/rc.d/rc.local",
+    ],
+)
+def test_rc_scripts(line):
+    assert tags(make_session([line]))["T1037.004"] == [line]
+
+
+@pytest.mark.parametrize("line", ["cat /etc/rc.local", "ls /etc/init.d/"])
+def test_not_rc_scripts(line):
+    assert "T1037.004" not in tags(make_session([line]))

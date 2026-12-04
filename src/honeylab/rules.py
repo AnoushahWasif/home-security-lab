@@ -163,3 +163,14 @@ def cron(view: View) -> Iterator[Evidence]:
             p.startswith(_CRON_PATHS) for p in writes(cmd)
         ):
             yield _command(line)
+
+
+_RC_PATHS = ("/etc/rc.local", "/etc/rc.d/", "/etc/init.d/", "/etc/rc")
+
+
+@rule("T1037.004", "Boot or Logon Initialization Scripts: RC Scripts")
+def rc_scripts(view: View) -> Iterator[Evidence]:
+    """Writing to rc.local or an init script so the malware starts at boot."""
+    for line, cmd in view.simple:
+        if any(p.startswith(_RC_PATHS) for p in writes(cmd)):
+            yield _command(line)
