@@ -14,8 +14,14 @@ from honeylab.campaigns import Campaign, find_campaigns
 from honeylab.events import safe_text
 from honeylab.indicators import file_stats, installed_keys
 from honeylab.reader import ReadStats, log_files, read_events
+from honeylab.redact import defang
 from honeylab.sessions import Session, build_sessions
 from honeylab.shapes import session_shape
+
+
+def _attacker(text: str, limit: int) -> str:
+    """Attacker text as printed: URLs and addresses defanged, then made safe to show."""
+    return safe_text(defang(text), limit)
 
 
 def _summary(stats: ReadStats, sessions: list[Session], tags: list[list[Tag]], out: TextIO) -> None:
@@ -74,7 +80,7 @@ def _table(sessions: list[Session], tags: list[list[Tag]], limit: int, out: Text
             f"{s.start:%Y-%m-%d %H:%M:%S} {safe_text(s.id, 12):<12} "
             f"{safe_text(s.protocol or '?', 6):<6} {s.duration:>7.1f}{flag}"
             f"{f'{ok}/{len(s.logins)}':>7} {len(s.commands):>5} {len(s.downloads):>3}  "
-            f"{safe_text(s.client_version or '', 24):<24} "
+            f"{_attacker(s.client_version or '', 24):<24} "
             f"{','.join(t.technique.id for t in found)}",
             file=out,
         )
@@ -128,7 +134,7 @@ def _show_one(s: Session, out: TextIO, tags: list[Tag], campaign: Campaign | Non
         + (", partial" if s.partial else ""),
         file=out,
     )
-    print(f"  client {safe_text(s.client_version or '?', 80)}, hassh {s.hassh or '?'}", file=out)
+    print(f"  client {_attacker(s.client_version or '?', 80)}, hassh {s.hassh or '?'}", file=out)
     sections = [
         (
             "logins",
@@ -148,7 +154,7 @@ def _show_one(s: Session, out: TextIO, tags: list[Tag], campaign: Campaign | Non
             continue
         print(f"  {title}:", file=out)
         for item in items[:MAX_SHOWN]:
-            print(f"    {safe_text(item, 300)}", file=out)
+            print(f"    {_attacker(item, 300)}", file=out)
         if len(items) > MAX_SHOWN:
             print(f"    ({len(items) - MAX_SHOWN} more)", file=out)
     keys = installed_keys(s)
@@ -156,14 +162,14 @@ def _show_one(s: Session, out: TextIO, tags: list[Tag], campaign: Campaign | Non
         print("  installed keys:", file=out)
         for key in keys:
             print(
-                f"    {key.fingerprint} {key.key_type} {safe_text(key.comment, 64)}".rstrip(),
+                f"    {key.fingerprint} {key.key_type} {_attacker(key.comment, 64)}".rstrip(),
                 file=out,
             )
     print("  techniques:" if tags else "  techniques: none", file=out)
     for tag in tags:
         print(f"    {tag.technique.id} {tag.technique.name}  {tag.technique.url}", file=out)
         for ev in tag.evidence:
-            print(f"      {ev.timestamp:%H:%M:%S} {ev.kind}: {safe_text(ev.detail, 200)}", file=out)
+            print(f"      {ev.timestamp:%H:%M:%S} {ev.kind}: {_attacker(ev.detail, 200)}", file=out)
         if tag.total > len(tag.evidence):
             print(f"      ({tag.total - len(tag.evidence)} more)", file=out)
 
@@ -227,12 +233,12 @@ def _campaign_detail(c: Campaign, tags_of: dict[int, list[Tag]], out: TextIO) ->
     clients = Counter((s.client_version or "?", s.hassh or "?") for s in c.sessions)
     print("  clients (labels only, never used to link):", file=out)
     for (version, hassh), n in clients.most_common(5):
-        print(f"    {n:>5}  {safe_text(version, 40)}  hassh {hassh}", file=out)
+        print(f"    {n:>5}  {_attacker(version, 40)}  hassh {hassh}", file=out)
     shape = next((session_shape(s) for s in c.sessions if not session_shape(s).trivial), None)
     if shape:
         print("  script (first session's shape):", file=out)
         for line in shape.lines[:MAX_SHOWN]:
-            print(f"    {safe_text(line, 300)}", file=out)
+            print(f"    {_attacker(line, 300)}", file=out)
     print("  sessions:", file=out)
     for s in c.sessions[:MAX_SHOWN]:
         techniques = ",".join(t.technique.id for t in tags_of[id(s)])
