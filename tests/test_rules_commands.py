@@ -182,3 +182,31 @@ def test_shell_config(line):
 @pytest.mark.parametrize("line", ["cat ~/.bashrc", "source ~/.bashrc"])
 def test_not_shell_config(line):
     assert "T1546.004" not in tags(make_session([line]))
+
+
+# --- T1070.003 clear command history -----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "history -c",
+        "unset HISTFILE",
+        "export HISTFILE=/dev/null",
+        "HISTSIZE=0",
+        "env HISTFILE=/dev/null bash",
+        "rm -rf ~/.bash_history",
+        "cat /dev/null > ~/.bash_history",
+        "ln -sf /dev/null ~/.bash_history",
+        "shred -u /root/.bash_history",
+    ],
+)
+def test_clear_history(line):
+    assert tags(make_session([line]))["T1070.003"] == [line]
+
+
+@pytest.mark.parametrize(
+    "line", ["history", "cat ~/.bash_history", "HISTSIZE=1000", "echo HISTFILE"]
+)
+def test_not_clear_history(line):
+    assert "T1070.003" not in tags(make_session([line]))

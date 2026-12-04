@@ -7,6 +7,7 @@ spread over many connections from one source shows up when sessions are grouped
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from collections.abc import Iterator
 
@@ -184,4 +185,27 @@ def shell_config(view: View) -> Iterator[Evidence]:
     """Writing to a shell start-up file, so the malware runs on every login."""
     for line, cmd in view.simple:
         if any(p.endswith(_SHELL_CONFIGS) or "/etc/profile.d/" in p for p in writes(cmd)):
+            yield _command(line)
+
+
+_HISTORY_OFF = re.compile(r"\bHIST(?:FILE|SIZE|FILESIZE)=(?:/dev/null|0)\b")
+
+
+@rule("T1070.003", "Indicator Removal: Clear Command History")
+def clear_history(view: View) -> Iterator[Evidence]:
+    """Wiping or switching off shell history so the session leaves no trace: `history -c`,
+    `unset HISTFILE`, `HISTFILE=/dev/null` (also as `env` or `export`), deleting or
+    emptying .bash_history, or pointing it at /dev/null."""
+    for line, cmd in view.simple:
+        history_file = [a for a in [*cmd.args, *writes(cmd)] if a.endswith("_history")]
+        if (
+            (cmd.name == "history" and "-c" in cmd.args)
+            or (cmd.name == "unset" and "HISTFILE" in cmd.args)
+            or (cmd.name in ("rm", "shred", "truncate") and history_file)
+            or any(p.endswith("_history") for p in writes(cmd))
+        ):
+            yield _command(line)
+    for line in view.session.commands:
+        # Assignments are matched on the raw line: `env A=B` loses them when unwrapped.
+        if _HISTORY_OFF.search(line.input):
             yield _command(line)
