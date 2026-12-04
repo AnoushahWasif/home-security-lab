@@ -52,3 +52,14 @@ def test_ordinary_long_words_stay():
     assert normalise("systemctl disable unattended-upgrades") == (
         "systemctl disable unattended-upgrades"
     )
+
+
+def test_key_material_goes_but_type_and_comment_stay():
+    line = 'echo "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC0x+y/z== mdrfckr" >> .ssh/authorized_keys'
+    assert normalise(line) == 'echo "ssh-rsa <key> mdrfckr" >> .ssh/authorized_keys'
+
+
+def test_two_keys_same_campaign_comment_same_shape():
+    a = "echo ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9 rsa-key"
+    b = "echo ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBc0ZnYz4Wq9a8Lw3HDz6sQmNO rsa-key"
+    assert normalise(a) == normalise(b) == "echo ssh-ed25519 <key> rsa-key"

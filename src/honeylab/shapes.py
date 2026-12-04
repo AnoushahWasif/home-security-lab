@@ -34,8 +34,15 @@ _RANDOM = re.compile(r"\b(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1
 _NUMBER = re.compile(r"\b\d{4,}\b")
 
 
+# An SSH public key: the type and comment stay (the comment is often a campaign's
+# signature, like "mdrfckr"), the key material goes. Runs first: base64 holds "/" and "+",
+# which the other patterns would cut into pieces.
+_KEY = re.compile(r"\b(ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-nistp\d{3}) [A-Za-z0-9+/]{20,}={0,2}")
+
+
 def normalise(line: str) -> str:
     """One command line with its variable parts replaced by placeholders."""
+    line = _KEY.sub(r"\1 <key>", line)
     line = _URL.sub("<url>", line)
     line = _IPV4.sub("<ip>", line)
     line = _IPV6_CANDIDATE.sub(_ipv6, line)
