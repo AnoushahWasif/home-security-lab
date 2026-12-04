@@ -210,3 +210,24 @@ def test_clear_history(line):
 )
 def test_not_clear_history(line):
     assert "T1070.003" not in tags(make_session([line]))
+
+
+# --- T1531 account access removal --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'echo "root:Xk9#p2" | chpasswd',
+        'echo -e "Xk9#p2\nXk9#p2" | passwd',
+        "passwd root",
+        "usermod -p '$6$abc' root",
+    ],
+)
+def test_account_access_removal(line):
+    assert tags(make_session([line]))["T1531"] == [line]
+
+
+@pytest.mark.parametrize("line", ["passwd -S root", "cat /etc/passwd", "usermod -aG wheel x"])
+def test_not_account_access_removal(line):
+    assert "T1531" not in tags(make_session([line]))

@@ -209,3 +209,16 @@ def clear_history(view: View) -> Iterator[Evidence]:
         # Assignments are matched on the raw line: `env A=B` loses them when unwrapped.
         if _HISTORY_OFF.search(line.input):
             yield _command(line)
+
+
+@rule("T1531", "Account Access Removal")
+def account_access_removal(view: View) -> Iterator[Evidence]:
+    """Changing a password so the owner (or a rival bot) is locked out: passwd, chpasswd,
+    usermod -p. Listing users isn't tagged."""
+    for line, cmd in view.simple:
+        if (
+            cmd.name in ("passwd", "chpasswd")
+            and not set(cmd.args) & {"-S", "--status"}
+            or (cmd.name == "usermod" and any(a in ("-p", "--password") for a in cmd.args))
+        ):
+            yield _command(line)
