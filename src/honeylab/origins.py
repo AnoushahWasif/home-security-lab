@@ -18,6 +18,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from honeylab.sessions import Session
+
 _COUNTRY = re.compile(r"[A-Z]{2}")
 MAX_NAME = 128
 
@@ -150,3 +152,37 @@ def table_path(explicit: Path | None = None) -> Path | None:
     if os.environ.get(TABLE_ENV):
         return Path(os.environ[TABLE_ENV])
     return DEFAULT_TABLE if DEFAULT_TABLE.is_file() else None
+
+
+@dataclass
+class OriginCount:
+    key: str  # "AS64500 EXAMPLE-HOSTING", a country code, or "unknown"
+    country: str
+    sessions: int = 0
+    sources: int = 0
+    login_attempts: int = 0
+    logged_in: int = 0
+
+
+def count_by(sessions: Iterable[Session], table: OriginTable, by: str = "asn") -> list[OriginCount]:
+    """Sessions, distinct sources and logins per network (by="asn") or per country
+    (by="country"), busiest first. Addresses are looked up and counted, never kept."""
+    if by not in ("asn", "country"):
+        raise ValueError("by must be 'asn' or 'country'")
+    counts: dict[str, OriginCount] = {}
+    sources: dict[str, set[str]] = {}
+    for s in sessions:
+        origin = table.lookup(s.src_ip)
+        if origin is None:
+            key, country = "unknown", "??"
+        else:
+            key = origin.label if by == "asn" else origin.country
+            country = origin.country
+        entry = counts.setdefault(key, OriginCount(key, country))
+        entry.sessions += 1
+        entry.login_attempts += len(s.logins)
+        entry.logged_in += s.logged_in
+        sources.setdefault(key, set()).add(s.src_ip)
+    for key, entry in counts.items():
+        entry.sources = len(sources[key])
+    return sorted(counts.values(), key=lambda c: (-c.sessions, c.key))

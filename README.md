@@ -30,7 +30,15 @@ uv run honeylab show a1b2c3 data/
 uv run honeylab downloads data/
 uv run honeylab campaigns data/
 uv run honeylab campaigns data/ --id S-1a2b3c4d
+
+# Where attacks come from, by network or country (needs the table below)
+uv run honeylab sources data/
+uv run honeylab sources data/ --by country
 ```
+
+`honeylab sources` looks addresses up offline in iptoasn.com's public-domain table, so no attacker address is ever sent to a lookup service. Download `ip2asn-combined.tsv.gz` from https://iptoasn.com into `data/` (git-ignored), or point `--table` or `$HONEYLAB_ASN_TABLE` at it.
+
+No command prints an attacker's address. URLs and addresses inside commands are defanged (`hxxp://198.51.100[.]20/x86`), and a test runs every command over logs full of addresses and fails if a live one reaches the output.
 
 ## Architecture
 

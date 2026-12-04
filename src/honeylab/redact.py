@@ -54,3 +54,15 @@ def defang(text: str) -> str:
 
 def _bare(text: str) -> str:
     return IPV6_CANDIDATE.sub(_defang_ipv6, IPV4.sub(_defang_ipv4, text))
+
+
+def find_addresses(text: str) -> list[str]:
+    """Every live IPv4 or IPv6 address in the text: the guard that published output must
+    pass. Defanged forms (198.51.100[.]20) aren't live and aren't reported."""
+    found = []
+    for match in IPV4.finditer(text):
+        address = match.group().partition(":")[0]
+        if all(int(octet) <= 255 for octet in address.split(".")):
+            found.append(address)
+    found += [m.group() for m in IPV6_CANDIDATE.finditer(text) if is_ipv6(m.group())]
+    return found

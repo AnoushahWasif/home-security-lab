@@ -158,3 +158,44 @@ def test_table_path_order(tmp_path, monkeypatch):
     monkeypatch.setenv(TABLE_ENV, "/elsewhere/t.tsv")
     assert table_path() == Path("/elsewhere/t.tsv")
     assert table_path(Path("given.tsv")) == Path("given.tsv")
+
+
+def test_count_by_network_and_country():
+    from helpers import make_session
+
+    from honeylab.origins import count_by
+
+    def s(ip, logins=()):
+        x = make_session(logins=list(logins))
+        x.src_ip = ip
+        return x
+
+    sessions = [
+        s("198.51.100.1", [("root", "a", False), ("root", "root", True)]),
+        s("198.51.100.1"),
+        s("198.51.100.2"),
+        s("203.0.113.7", [("admin", "admin", False)]),
+        s("192.0.2.9"),  # not in the table
+    ]
+    by_asn = count_by(sessions, table())
+    top = by_asn[0]
+    assert (top.key, top.country, top.sessions, top.sources) == (
+        "AS64500 EXAMPLE-HOSTING",
+        "NL",
+        3,
+        2,
+    )
+    assert (top.login_attempts, top.logged_in) == (2, 1)
+    assert [c.key for c in by_asn] == [
+        "AS64500 EXAMPLE-HOSTING",
+        "AS64502 EXAMPLE-CLOUD",
+        "unknown",
+    ]
+    assert [c.key for c in count_by(sessions, table(), by="country")] == ["NL", "CN", "unknown"]
+
+
+def test_count_by_rejects_unknown_grouping():
+    from honeylab.origins import count_by
+
+    with pytest.raises(ValueError):
+        count_by([], table(), by="city")
