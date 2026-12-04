@@ -93,3 +93,12 @@ def test_trivial_shapes(commands, trivial):
     from honeylab.shapes import session_shape
 
     assert session_shape(make_session(commands)).trivial is trivial
+
+
+@pytest.mark.parametrize("line", ["a" * 4096, "a1" * 2048, "1:" * 2048, "/tmp/" + "x" * 4000])
+def test_longest_lines_stay_fast(line):
+    import time
+
+    started = time.perf_counter()
+    normalise(line)
+    assert time.perf_counter() - started < 0.5
