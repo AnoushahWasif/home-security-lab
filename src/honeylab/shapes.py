@@ -7,8 +7,12 @@ shape, which is the same across the botnet and can link its sessions into one ca
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import re
+from dataclasses import dataclass
+
+from honeylab.sessions import Session
 
 # Order matters: URLs first (they contain hosts and IPs), then bare addresses.
 _URL = re.compile(r"\b(?:https?|ftp|tftp)://[^\s'\"`;|&<>)]+", re.IGNORECASE)
@@ -51,3 +55,29 @@ def normalise(line: str) -> str:
     line = _RANDOM.sub("<rand>", line)
     line = _NUMBER.sub("<n>", line)
     return " ".join(line.split())
+
+
+# A shape this small says nothing about who ran it: `exit`, `ls`, one short command.
+MIN_SHAPE_LINES = 2
+MIN_SHAPE_CHARS = 30
+
+
+@dataclass(frozen=True, slots=True)
+class Shape:
+    lines: tuple[str, ...]
+
+    @property
+    def trivial(self) -> bool:
+        """Too small to link sessions on its own."""
+        distinct = set(self.lines)
+        return len(distinct) < MIN_SHAPE_LINES and sum(map(len, distinct)) < MIN_SHAPE_CHARS
+
+    @property
+    def digest(self) -> str:
+        """A short, stable name for the shape."""
+        return hashlib.sha256("\n".join(self.lines).encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def session_shape(session: Session) -> Shape:
+    """The session's command lines, normalised, in the order they were sent."""
+    return Shape(tuple(normalise(c.input) for c in session.commands))
