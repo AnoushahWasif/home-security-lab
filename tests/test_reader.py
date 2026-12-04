@@ -211,3 +211,35 @@ def test_show_unknown_session(logs):
 def test_show_warns_about_missing_paths_too(logs):
     code, _, err = run("show", "a1b2", str(logs), str(logs / "typo"))
     assert code == 0 and "typo does not exist" in err
+
+
+# --- honeylab downloads ------------------------------------------------------------------
+
+
+def test_downloads_lists_each_hash(logs):
+    code, out, _ = run("downloads", str(logs))
+    assert code == 0
+    sha = "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8"
+    row = next(line for line in out.splitlines() if line.startswith(sha))
+    assert row.split()[1:5] == ["1", "1", "1", "1"]
+    assert "198.51.100.20" not in out and "203.0.113.7" not in out
+
+
+def test_downloads_when_there_are_none(tmp_path):
+    (tmp_path / "cowrie.json").write_bytes(b"".join(LINES[12:]))
+    _, out, _ = run("downloads", str(tmp_path))
+    assert "no files were downloaded" in out
+
+
+def test_show_lists_installed_key_fingerprints(tmp_path):
+    from test_indicators import fake_key
+
+    from honeylab.indicators import key_fingerprint
+
+    material = fake_key()
+    line = json.loads(LINES[6])
+    line["input"] = f'echo "ssh-ed25519 {material} mdrfckr" >> ~/.ssh/authorized_keys'
+    (tmp_path / "cowrie.json").write_bytes(LINES[0] + json.dumps(line).encode() + b"\n")
+    _, out, _ = run("show", "a1b2", str(tmp_path))
+    assert "installed keys:" in out
+    assert f"{key_fingerprint('ssh-ed25519', material)} ssh-ed25519 mdrfckr" in out

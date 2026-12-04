@@ -11,6 +11,7 @@ from typing import TextIO
 from honeylab import __version__
 from honeylab.attack import Tag, tag_session
 from honeylab.events import safe_text
+from honeylab.indicators import file_stats, installed_keys
 from honeylab.reader import ReadStats, log_files, read_events
 from honeylab.sessions import Session, build_sessions
 
@@ -140,6 +141,14 @@ def _show_one(s: Session, out: TextIO) -> None:
             print(f"    {safe_text(item, 300)}", file=out)
         if len(items) > MAX_SHOWN:
             print(f"    ({len(items) - MAX_SHOWN} more)", file=out)
+    keys = installed_keys(s)
+    if keys:
+        print("  installed keys:", file=out)
+        for key in keys:
+            print(
+                f"    {key.fingerprint} {key.key_type} {safe_text(key.comment, 64)}".rstrip(),
+                file=out,
+            )
     tags = tag_session(s)
     print("  techniques:" if tags else "  techniques: none", file=out)
     for tag in tags:
@@ -162,6 +171,30 @@ def _show(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         if i:
             print(file=out)
         _show_one(s, out)
+    return 0
+
+
+def _downloads(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    if not _logs_found(args.paths, err):
+        return 2
+    stats = file_stats(build_sessions(read_events(args.paths)))
+    if not stats:
+        print("no files were downloaded in these logs", file=out)
+        return 0
+    print(
+        f"{'sha256':<64} {'sessions':>8} {'sources':>7} {'urls':>4} {'hosts':>5}  "
+        "first seen (UTC)     last seen (UTC)",
+        file=out,
+    )
+    shown = stats if args.limit <= 0 else stats[: args.limit]
+    for f in shown:
+        print(
+            f"{f.shasum} {f.sessions:>8} {f.sources:>7} {f.urls:>4} {f.hosts:>5}  "
+            f"{f.first_seen:%Y-%m-%d %H:%M:%S}  {f.last_seen:%Y-%m-%d %H:%M:%S}",
+            file=out,
+        )
+    if len(shown) < len(stats):
+        print(f"({len(stats) - len(shown)} more; --limit 0 for all)", file=out)
     return 0
 
 
@@ -194,10 +227,22 @@ def main(
     show.add_argument("session", help="session id, or the start of one")
     show.add_argument("paths", nargs="+", type=Path, help="log files or folders")
 
+    downloads = commands.add_parser(
+        "downloads",
+        help="every downloaded file by hash, with how widely it was seen",
+        description="List each downloaded file's SHA-256 with the number of sessions and "
+        "sources that fetched it, and how many URLs and hosts served it. Hashes can be "
+        "looked up on public malware services; the files themselves are never kept.",
+    )
+    downloads.add_argument("paths", nargs="+", type=Path, help="log files or folders")
+    downloads.add_argument("--limit", type=int, default=50, help="files to list (0: all)")
+
     args = parser.parse_args(argv)
     if args.command == "sessions":
         return _sessions(args, out, err)
     if args.command == "show":
         return _show(args, out, err)
+    if args.command == "downloads":
+        return _downloads(args, out, err)
     parser.print_help(out)
     return 0
