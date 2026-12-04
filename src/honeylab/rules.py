@@ -233,3 +233,13 @@ def create_local_account(view: View) -> Iterator[Evidence]:
             p in ("/etc/passwd", "/etc/shadow") for p in writes(cmd)
         ):
             yield _command(line)
+
+
+@rule("T1222.002", "File and Directory Permissions Modification: Linux and Mac")
+def immutable_flags(view: View) -> Iterator[Evidence]:
+    """chattr +i/-i: making their files undeletable, or unlocking files (.ssh, crontabs)
+    to overwrite them. `lockr` is chattr renamed, used by the "mdrfckr" campaign. Plain
+    `chmod +x` is not tagged: every download is made executable, so it adds nothing."""
+    for line, cmd in view.simple:
+        if cmd.name in ("chattr", "lockr") and any(a[:1] in "+-=" and len(a) > 1 for a in cmd.args):
+            yield _command(line)

@@ -251,3 +251,16 @@ def test_create_account(line):
 @pytest.mark.parametrize("line", ["cat /etc/passwd", "useradd", "id"])
 def test_not_create_account(line):
     assert "T1136.001" not in tags(make_session([line]))
+
+
+# --- T1222.002 permissions (immutable flags) ---------------------------------------------
+
+
+@pytest.mark.parametrize("line", [MDRFCKR, "chattr +i /tmp/.x", "chattr -R -ia ~/.ssh"])
+def test_immutable_flags(line):
+    assert tags(make_session([line]))["T1222.002"] == [line]
+
+
+@pytest.mark.parametrize("line", ["chmod +x x86", "lsattr ~/.ssh", "chattr"])
+def test_not_immutable_flags(line):
+    assert "T1222.002" not in tags(make_session([line]))
