@@ -187,8 +187,8 @@ def test_rejection_reasons_never_echo_the_line():
         ("a\x00b\x07c", "a\\x00b\\x07c"),
         ("line1\nline2\r", "line1\\x0aline2\\x0d"),
         ("\x9b2J", "\\x9b2J"),
-        ("rm ‮exe.txt", "rm \\u202eexe.txt"),
-        ("zero​width", "zero\\u200bwidth"),
+        ("rm \u202eexe.txt", "rm \\u202eexe.txt"),
+        ("zero\u200bwidth", "zero\\u200bwidth"),
         ("wget ünïcode", "wget ünïcode"),
     ],
 )
@@ -198,3 +198,31 @@ def test_safe_text(raw, shown):
 
 def test_safe_text_cuts_long_text():
     assert safe_text("x" * 500, limit=10) == "x" * 10 + "…"
+
+
+# --- unambiguous escapes (#17) -----------------------------------------------------------
+
+
+def test_typed_backslash_sequence_cannot_pose_as_an_escape():
+    real = safe_text("a\x1bb")
+    typed = safe_text("a" + "\\" + "x1bb")
+    assert real == "a" + "\\" + "x1bb"
+    assert typed == "a" + "\\" * 2 + "x1bb"
+    assert real != typed
+
+
+def test_backslashes_in_ordinary_commands_are_doubled():
+    assert safe_text("echo -e " + "\\" + "x41") == "echo -e " + "\\" * 2 + "x41"
+
+
+def test_no_invisible_or_bidi_characters_in_source():
+    """Trojan Source guard: what the code says must be what it looks like."""
+    import pathlib
+    import unicodedata
+
+    root = pathlib.Path(__file__).parent.parent
+    for path in [*root.glob("src/**/*.py"), *root.glob("tests/**/*.py")]:
+        for n, char in enumerate(path.read_text(encoding="utf-8")):
+            category = unicodedata.category(char)
+            if char not in "\n\t" and category in ("Cc", "Cf", "Zl", "Zp"):
+                raise AssertionError(f"{path.name}: U+{ord(char):04X} ({category}) at {n}")
