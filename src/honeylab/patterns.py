@@ -12,7 +12,9 @@ URL = re.compile(r"\b(?:https?|ftp|tftp)://[^\s'\"`;|&<>)]+", re.IGNORECASE)
 IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b")
 # Anything made of hex digits and colons is a candidate; is_ipv6 decides, so times like
 # 10:30:15 aren't taken for addresses.
-IPV6_CANDIDATE = re.compile(r"(?<![\w:.])[0-9a-f]*:[0-9a-f:]+(?![\w:.])", re.IGNORECASE)
+# A dot right after the address only ends it when no digit follows: "2001:db8::42." at the
+# end of a sentence is an address, the "::ffff:198" in "::ffff:198.51.100.1" is not.
+IPV6_CANDIDATE = re.compile(r"(?<![\w:.])[0-9a-f]*:[0-9a-f:]+(?![\w:]|\.\d)", re.IGNORECASE)
 
 
 def is_ipv6(text: str) -> bool:
