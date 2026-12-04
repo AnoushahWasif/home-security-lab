@@ -119,3 +119,26 @@ def test_authorized_keys(line):
 )
 def test_not_authorized_keys(line):
     assert "T1098.004" not in tags(make_session([line]))
+
+
+# --- T1053.003 cron ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        '(crontab -l; echo "* * * * * /tmp/.x") | crontab -',
+        "crontab /tmp/cron.txt",
+        "crontab -r",
+        'echo "*/5 * * * * root /tmp/x" >> /etc/crontab',
+        "cp /tmp/x /etc/cron.hourly/x",
+        "echo job > /var/spool/cron/root",
+    ],
+)
+def test_cron(line):
+    assert tags(make_session([line]))["T1053.003"] == [line]
+
+
+@pytest.mark.parametrize("line", ["crontab -l", "cat /etc/crontab", "crontab"])
+def test_not_cron(line):
+    assert "T1053.003" not in tags(make_session([line]))

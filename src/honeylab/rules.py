@@ -147,3 +147,19 @@ def ssh_authorized_keys(view: View) -> Iterator[Evidence]:
     for line, cmd in view.simple:
         if any("authorized_keys" in path for path in writes(cmd)):
             yield _command(line)
+
+
+_CRON_PATHS = ("/etc/crontab", "/etc/cron.", "/var/spool/cron")
+
+
+@rule("T1053.003", "Scheduled Task/Job: Cron")
+def cron(view: View) -> Iterator[Evidence]:
+    """Installing a cron job so the malware restarts on its own. `crontab -l` only lists
+    jobs, so it's not tagged; `crontab -r` removes them all, which is tagged (bots wipe
+    rivals' jobs before adding their own)."""
+    for line, cmd in view.simple:
+        listing_only = cmd.name == "crontab" and set(cmd.args) <= {"-l"}
+        if (cmd.name == "crontab" and not listing_only) or any(
+            p.startswith(_CRON_PATHS) for p in writes(cmd)
+        ):
+            yield _command(line)
