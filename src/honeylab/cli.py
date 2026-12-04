@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TextIO
 
 from honeylab import __version__
+from honeylab.attack import tag_session
 from honeylab.events import safe_text
 from honeylab.reader import ReadStats, log_files, read_events
 from honeylab.sessions import Session, build_sessions
@@ -53,7 +54,7 @@ def _table(sessions: list[Session], limit: int, out: TextIO) -> None:
     # No source addresses here: this output gets pasted into issues and notes.
     print(
         f"{'start (UTC)':<19} {'session':<12} {'proto':<6} {'secs':>7} "
-        f"{'logins':>7} {'cmds':>5} {'dl':>3}  client",
+        f"{'logins':>7} {'cmds':>5} {'dl':>3}  {'client':<24} techniques",
         file=out,
     )
     shown = sessions if limit <= 0 else sessions[-limit:]
@@ -64,7 +65,8 @@ def _table(sessions: list[Session], limit: int, out: TextIO) -> None:
             f"{s.start:%Y-%m-%d %H:%M:%S} {safe_text(s.id, 12):<12} "
             f"{safe_text(s.protocol or '?', 6):<6} {s.duration:>7.1f}{flag}"
             f"{f'{ok}/{len(s.logins)}':>7} {len(s.commands):>5} {len(s.downloads):>3}  "
-            f"{safe_text(s.client_version or '', 40)}",
+            f"{safe_text(s.client_version or '', 24):<24} "
+            f"{','.join(t.technique.id for t in tag_session(s))}",
             file=out,
         )
     if len(shown) < len(sessions):

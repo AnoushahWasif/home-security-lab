@@ -107,6 +107,14 @@ def test_sessions_list(logs):
     assert "2026-11-30 10:00:00 a1b2c3d4e5f6 ssh        9.1     1/3     3   1  SSH-2.0-Go" in out
 
 
+def test_list_shows_each_sessions_techniques(logs):
+    _, out, _ = run("sessions", str(logs), "--list")
+    bot = next(line for line in out.splitlines() if "a1b2c3d4e5f6" in line)
+    assert bot.rstrip().endswith("T1078,T1082,T1098.004,T1105,T1110.001")
+    telnet = next(line for line in out.splitlines() if "0f0e0d0c0b0a" in line)
+    assert "T1" not in telnet
+
+
 def test_output_never_contains_ip_addresses(logs):
     _, out, _ = run("sessions", str(logs), "--list")
     for ip in ("203.0.113.7", "2001:db8::42", "198.51.100.20", "10.42.0.10"):
@@ -119,7 +127,7 @@ def test_hostile_client_version_is_escaped(tmp_path):
     (tmp_path / "cowrie.json").write_bytes(LINES[0] + json.dumps(hostile).encode() + b"\n")
     _, out, _ = run("sessions", str(tmp_path), "--list")
     assert "\x1b" not in out and "\x07" not in out
-    assert "SSH-2.0-\\x1b]0;pwned\\x07\\x1b[2J" in out
+    assert "SSH-2.0-\\x1b]0;pwned\\x07" in out  # escaped, then cut to the column
 
 
 def test_rejected_lines_reported_by_reason(tmp_path):
