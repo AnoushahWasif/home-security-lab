@@ -307,3 +307,69 @@ def disable_firewall(view: View) -> Iterator[Evidence]:
             )
         ):
             yield _command(line)
+
+
+# Miner program names, and substrings of mining-pool hosts. Lower-case; matched inside
+# each word of the command, so `./xmrig-6.21` and `pool.supportxmr.com:443` both count.
+_MINERS = (
+    "xmrig",
+    "xmr-stak",
+    "minerd",
+    "cpuminer",
+    "ccminer",
+    "nbminer",
+    "t-rex",
+    "phoenixminer",
+    "kdevtmpfsi",  # the Kinsing campaign's miner
+)
+_POOLS = (
+    "stratum+tcp://",
+    "stratum+ssl://",
+    "stratum2+tcp://",
+    "supportxmr",
+    "minexmr",
+    "moneroocean",
+    "nanopool",
+    "2miners",
+    "hashvault",
+    "c3pool",
+    "f2pool",
+    "nicehash",
+    "herominers",
+)
+
+
+_MINER_HANDLERS = {"kill", "pkill", "killall", "tar", "unzip", "chmod", "cp", "mv", "rm"}
+_SEARCHES = {"grep", "egrep", "fgrep", "find", "locate", "which", "whereis"}
+
+
+def _miner_in(word: str) -> bool:
+    return any(m in word.lower() for m in _MINERS)
+
+
+@rule("T1496", "Resource Hijacking")
+def resource_hijacking(view: View) -> Iterator[Evidence]:
+    """Cryptomining: running, fetching, unpacking or killing a known miner (bots kill
+    rivals to free the CPU), or pointing anything at a mining pool, which also catches a
+    renamed miner (`./sshd -o gulf.moneroocean.stream:10128`). A miner's name only counts
+    where something is done with it: `echo xmrig` is just a word. Searches (`grep pool`)
+    don't count either way."""
+    for line, cmd in view.simple:
+        if cmd.name in _SEARCHES:
+            continue
+        targets = [t for _, t in cmd.redirects]
+        handled = (
+            cmd.argv[0]
+            if cmd.name not in _MINER_HANDLERS | _FETCHERS | {"curl"}
+            else " ".join(cmd.args)
+        )
+        words = [w.lower() for w in (*cmd.argv, *targets)]
+        if (
+            _miner_in(handled)
+            or any(map(_miner_in, targets))
+            or any(p in w for w in words for p in _POOLS)
+        ):
+            yield _command(line)
+    for download in view.session.downloads:
+        if download.url and any(m in download.url.lower() for m in _MINERS):
+            yield Evidence(download.timestamp, "download", download.url)

@@ -9,12 +9,13 @@ from pathlib import Path
 from typing import TextIO
 
 from honeylab import __version__
+from honeylab.attack import Tag, tag_session
 from honeylab.events import safe_text
 from honeylab.reader import ReadStats, log_files, read_events
 from honeylab.sessions import Session, build_sessions
 
 
-def _summary(stats: ReadStats, sessions: list[Session], out: TextIO) -> None:
+def _summary(stats: ReadStats, sessions: list[Session], tags: list[list[Tag]], out: TextIO) -> None:
     parse = stats.parse
     print(
         f"files {stats.files}, lines {parse.lines}, lines rejected {parse.rejected_total}, "
@@ -44,27 +45,34 @@ def _summary(stats: ReadStats, sessions: list[Session], out: TextIO) -> None:
         f"forward requests {sum(len(s.forwards) for s in sessions)}",
         file=out,
     )
+    techniques = Counter((t.technique.id, t.technique.name) for found in tags for t in found)
+    if techniques:
+        print("techniques (sessions with each):", file=out)
+        for (tid, name), n in sorted(techniques.items(), key=lambda kv: (-kv[1], kv[0])):
+            print(f"  {tid:<10} {n:>6}  {name}", file=out)
     conflicts = sum(s.src_ip_conflicts for s in sessions)
     if conflicts:
         print(f"  warning: {conflicts} events disagreed with their session's source", file=out)
 
 
-def _table(sessions: list[Session], limit: int, out: TextIO) -> None:
+def _table(sessions: list[Session], tags: list[list[Tag]], limit: int, out: TextIO) -> None:
     # No source addresses here: this output gets pasted into issues and notes.
     print(
         f"{'start (UTC)':<19} {'session':<12} {'proto':<6} {'secs':>7} "
-        f"{'logins':>7} {'cmds':>5} {'dl':>3}  client",
+        f"{'logins':>7} {'cmds':>5} {'dl':>3}  {'client':<24} techniques",
         file=out,
     )
-    shown = sessions if limit <= 0 else sessions[-limit:]
-    for s in shown:
+    start = 0 if limit <= 0 else max(0, len(sessions) - limit)
+    shown = sessions[start:]
+    for s, found in zip(shown, tags[start:], strict=True):
         ok = sum(a.success for a in s.logins)
         flag = "*" if s.partial else " "
         print(
             f"{s.start:%Y-%m-%d %H:%M:%S} {safe_text(s.id, 12):<12} "
             f"{safe_text(s.protocol or '?', 6):<6} {s.duration:>7.1f}{flag}"
             f"{f'{ok}/{len(s.logins)}':>7} {len(s.commands):>5} {len(s.downloads):>3}  "
-            f"{safe_text(s.client_version or '', 40)}",
+            f"{safe_text(s.client_version or '', 24):<24} "
+            f"{','.join(t.technique.id for t in found)}",
             file=out,
         )
     if len(shown) < len(sessions):
@@ -75,20 +83,85 @@ def _table(sessions: list[Session], limit: int, out: TextIO) -> None:
         print("* partial: connect or close not in these logs", file=out)
 
 
-def _sessions(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+def _logs_found(paths: list[Path], err: TextIO) -> bool:
     # A typo in one of several paths would otherwise quietly drop part of the data.
-    for path in args.paths:
+    for path in paths:
         if not path.exists():
             print(f"honeylab: warning: {safe_text(str(path), 200)} does not exist", file=err)
-    if not log_files(args.paths):
+    if not log_files(paths):
         print("honeylab: no Cowrie logs (cowrie.json*) found in the given paths", file=err)
+        return False
+    return True
+
+
+def _sessions(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    if not _logs_found(args.paths, err):
         return 2
     stats = ReadStats()
     sessions = build_sessions(read_events(args.paths, stats))
-    _summary(stats, sessions, out)
+    tags = [tag_session(s) for s in sessions]
+    _summary(stats, sessions, tags, out)
     if args.list:
         print(file=out)
-        _table(sessions, args.limit, out)
+        _table(sessions, tags, args.limit, out)
+    return 0
+
+
+MAX_SHOWN = 50  # logins or commands printed per session; the rest are counted
+
+
+def _show_one(s: Session, out: TextIO) -> None:
+    print(f"session {safe_text(s.id)} on {safe_text(s.sensor) or '?'}", file=out)
+    print(
+        f"  {s.start:%Y-%m-%d %H:%M:%S} UTC, {s.duration:.1f}s, {safe_text(s.protocol or '?')}"
+        + (", partial" if s.partial else ""),
+        file=out,
+    )
+    print(f"  client {safe_text(s.client_version or '?', 80)}, hassh {s.hassh or '?'}", file=out)
+    sections = [
+        (
+            "logins",
+            [
+                f"{a.username} / {a.password} ({'accepted' if a.success else 'failed'})"
+                for a in s.logins
+            ],
+        ),
+        ("commands", [c.input for c in s.commands]),
+        (
+            "downloads",
+            [f"{d.url or '?'} ({'failed' if d.failed else d.shasum})" for d in s.downloads],
+        ),
+    ]
+    for title, items in sections:
+        if not items:
+            continue
+        print(f"  {title}:", file=out)
+        for item in items[:MAX_SHOWN]:
+            print(f"    {safe_text(item, 300)}", file=out)
+        if len(items) > MAX_SHOWN:
+            print(f"    ({len(items) - MAX_SHOWN} more)", file=out)
+    tags = tag_session(s)
+    print("  techniques:" if tags else "  techniques: none", file=out)
+    for tag in tags:
+        print(f"    {tag.technique.id} {tag.technique.name}  {tag.technique.url}", file=out)
+        for ev in tag.evidence:
+            print(f"      {ev.timestamp:%H:%M:%S} {ev.kind}: {safe_text(ev.detail, 200)}", file=out)
+        if tag.total > len(tag.evidence):
+            print(f"      ({tag.total - len(tag.evidence)} more)", file=out)
+
+
+def _show(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    if not _logs_found(args.paths, err):
+        return 2
+    wanted = args.session.lower()
+    found = [s for s in build_sessions(read_events(args.paths)) if s.id.startswith(wanted)]
+    if not found:
+        print(f"honeylab: no session starting with {safe_text(wanted, 40)}", file=err)
+        return 1
+    for i, s in enumerate(found):
+        if i:
+            print(file=out)
+        _show_one(s, out)
     return 0
 
 
@@ -112,8 +185,19 @@ def main(
         "--limit", type=int, default=50, help="sessions to list, most recent (0: all)"
     )
 
+    show = commands.add_parser(
+        "show",
+        help="one session in full, with each technique and its evidence",
+        description="Show one session: logins, commands, downloads, and every ATT&CK "
+        "technique with the evidence behind it, so each tag can be checked by hand.",
+    )
+    show.add_argument("session", help="session id, or the start of one")
+    show.add_argument("paths", nargs="+", type=Path, help="log files or folders")
+
     args = parser.parse_args(argv)
     if args.command == "sessions":
         return _sessions(args, out, err)
+    if args.command == "show":
+        return _show(args, out, err)
     parser.print_help(out)
     return 0

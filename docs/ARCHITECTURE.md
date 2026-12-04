@@ -48,17 +48,26 @@ Each rule names the evidence that triggered it, so every tag can be checked by h
 
 | Behaviour seen | Technique |
 |----------------|-----------|
-| Many passwords for one or more users | T1110.001 Password Guessing (T1110.003 Spraying when one password across many users) |
+| One username tried with 2+ passwords in a session | T1110.001 Password Guessing |
+| One password tried against 3+ usernames in a session | T1110.003 Password Spraying |
 | Login accepted, then commands | T1078 Valid Accounts |
-| `uname`, `/proc/cpuinfo`, `nproc`, `free`, `lscpu` | T1082 System Information Discovery |
-| `wget`, `curl`, `tftp`, `scp` of a file | T1105 Ingress Tool Transfer |
-| Writing to `~/.ssh/authorized_keys` | T1098.004 SSH Authorized Keys |
-| Crontab or rc file edits | T1053.003 Cron, T1037 Boot or Logon Initialization Scripts |
-| Killing other miners, `chattr`, clearing history | T1562 Impair Defenses, T1070.003 Clear Command History |
-| Known miner names or pool addresses | T1496 Resource Hijacking |
-| Changing the user's password | T1531 Account Access Removal |
+| `uname`, `lscpu`, `nproc`, `free`, reading `/proc/cpuinfo` or `/etc/os-release` | T1082 System Information Discovery |
+| `wget`, `tftp`, `scp`, `curl` that saves or pipes into a shell, or a download Cowrie recorded | T1105 Ingress Tool Transfer |
+| Writing to `authorized_keys` | T1098.004 SSH Authorized Keys |
+| `crontab` installing or wiping jobs, writes under `/etc/cron*` or `/var/spool/cron` | T1053.003 Cron |
+| Writes to `rc.local`, `/etc/init.d/`, `/etc/rc.d/` | T1037.004 RC Scripts |
+| Writes to `.bashrc`, `.profile`, `/etc/profile.d/` | T1546.004 Unix Shell Configuration Modification |
+| `history -c`, `unset HISTFILE`, `HISTFILE=/dev/null`, deleting or emptying `.bash_history` | T1070.003 Clear Command History |
+| `passwd`, `chpasswd`, `usermod -p` | T1531 Account Access Removal |
+| `useradd`, `adduser`, appending to `/etc/passwd` | T1136.001 Create Local Account |
+| `chattr` (or `lockr`, chattr renamed) changing immutable flags | T1222.002 Linux File and Directory Permissions Modification |
+| `setenforce 0`, stopping or killing AppArmor, auditd or cloud security agents | T1562.001 Disable or Modify Tools |
+| Flushing or stopping the firewall (`iptables -F`, `ufw disable`, `nft flush ruleset`) | T1562.004 Disable or Modify System Firewall |
+| Running, fetching or killing a known miner; anything pointed at a mining pool | T1496 Resource Hijacking |
 
-Rules are tested against hand-made sessions and real (redacted) ones, including the "harmless" sessions that should get no tag beyond the login.
+Commands are split into simple commands first (`;`, `&&`, `|`, subshells, `sh -c "..."`, wrappers like `busybox` and `sudo`), so a rule sees `wget` inside `cd /tmp && busybox wget …`. Every tag keeps up to five pieces of evidence (the command line, login or download) and the total; `honeylab show <session>` prints them.
+
+Rules are tested against hand-made sessions, with near misses for each (reading a file a rule watches for writes, `crontab -l`, `curl ipinfo.io`), and a corpus of harmless sessions that must get no command tags. Real (redacted) sessions are added after the deploy.
 
 ## Campaigns
 
@@ -112,6 +121,7 @@ The plan is to collect for 2 to 4 weeks, then `terraform destroy`: about $5 to $
 8. **Downloads: hash, then delete.** Samples are useful to other researchers, but keeping and sharing live malware is a risk I don't need for this project. Hashes can be looked up on public services by anyone.
 9. **The network-intrusion-detection model isn't plugged in yet.** It was trained on UNSW-NB15 flow features (from Argus and Bro), which Cowrie's logs don't have. Scoring live flows needs Zeek on the box and a feature mapping that covers only part of the model's inputs. That's a separate experiment, after B3 is finished.
 10. **Repeated events are expected and dropped on read** (day 3). The live log is re-sent hourly and its day is shipped again when it closes, so the reader drops any event identical to one already read (same sensor, session, type, time, source and fields). Simpler and safer than having the box track what it already sent.
+11. **Technique ids corrected while building the rules** (day 4). `chattr` is T1222.002 (permissions), not T1562; `.bashrc` edits are T1546.004, not T1037; RC scripts are T1037.004. Added T1136.001 (new accounts), T1546.004 and T1562.004 (firewall), which bots use often. Login rules see one session; guessing spread over many connections is grouped by source in day 5 (#16).
 
 ## Plan
 

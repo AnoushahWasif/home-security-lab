@@ -101,10 +101,31 @@ def test_sessions_summary(logs):
     assert "login attempts 4 (accepted 1), commands 3, downloads 1 (failed 0)" in out
 
 
+def test_summary_counts_sessions_per_technique(logs):
+    _, out, _ = run("sessions", str(logs))
+    assert "techniques (sessions with each):" in out
+    assert "  T1105           1  Ingress Tool Transfer" in out
+    assert "T1110.003" not in out
+
+
+def test_no_techniques_no_heading(tmp_path):
+    (tmp_path / "cowrie.json").write_bytes(b"".join(LINES[12:]))  # the telnet session
+    _, out, _ = run("sessions", str(tmp_path))
+    assert "techniques" not in out
+
+
 def test_sessions_list(logs):
     code, out, _ = run("sessions", str(logs), "--list")
     assert code == 0
     assert "2026-11-30 10:00:00 a1b2c3d4e5f6 ssh        9.1     1/3     3   1  SSH-2.0-Go" in out
+
+
+def test_list_shows_each_sessions_techniques(logs):
+    _, out, _ = run("sessions", str(logs), "--list")
+    bot = next(line for line in out.splitlines() if "a1b2c3d4e5f6" in line)
+    assert bot.rstrip().endswith("T1078,T1082,T1098.004,T1105,T1110.001")
+    telnet = next(line for line in out.splitlines() if "0f0e0d0c0b0a" in line)
+    assert "T1" not in telnet
 
 
 def test_output_never_contains_ip_addresses(logs):
@@ -119,7 +140,7 @@ def test_hostile_client_version_is_escaped(tmp_path):
     (tmp_path / "cowrie.json").write_bytes(LINES[0] + json.dumps(hostile).encode() + b"\n")
     _, out, _ = run("sessions", str(tmp_path), "--list")
     assert "\x1b" not in out and "\x07" not in out
-    assert "SSH-2.0-\\x1b]0;pwned\\x07\\x1b[2J" in out
+    assert "SSH-2.0-\\x1b]0;pwned\\x07" in out  # escaped, then cut to the column
 
 
 def test_rejected_lines_reported_by_reason(tmp_path):
@@ -157,3 +178,36 @@ def test_copied_fixture_folder_works(tmp_path):
     shutil.copy(FIXTURE, tmp_path / "cowrie.json")
     code, out, _ = run("sessions", str(tmp_path))
     assert code == 0 and "sessions 2" in out
+
+
+# --- honeylab show -----------------------------------------------------------------------
+
+
+def test_show_prints_evidence_for_each_technique(logs):
+    code, out, _ = run("show", "a1b2", str(logs))
+    assert code == 0
+    assert "session a1b2c3d4e5f6 on web-prod-02" in out
+    assert "T1098.004 Account Manipulation: SSH Authorized Keys" in out
+    assert "https://attack.mitre.org/techniques/T1098/004/" in out
+    assert 'command: echo "ssh-rsa' in out
+    assert "download: http://198.51.100.20/x86 (5e88" in out
+
+
+def test_show_session_without_techniques(logs):
+    _, out, _ = run("show", "0f0e", str(logs))
+    assert "techniques: none" in out and "admin / admin (failed)" in out
+
+
+def test_show_never_prints_the_source_address(logs):
+    _, out, _ = run("show", "a1b2", str(logs))
+    assert "203.0.113.7" not in out
+
+
+def test_show_unknown_session(logs):
+    code, _, err = run("show", "ffff", str(logs))
+    assert code == 1 and "no session starting with ffff" in err
+
+
+def test_show_warns_about_missing_paths_too(logs):
+    code, _, err = run("show", "a1b2", str(logs), str(logs / "typo"))
+    assert code == 0 and "typo does not exist" in err
