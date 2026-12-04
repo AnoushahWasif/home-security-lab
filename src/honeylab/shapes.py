@@ -8,27 +8,16 @@ shape, which is the same across the botnet and can link its sessions into one ca
 from __future__ import annotations
 
 import hashlib
-import ipaddress
 import re
 from dataclasses import dataclass
 
+from honeylab.patterns import IPV4, IPV6_CANDIDATE, URL, is_ipv6
 from honeylab.sessions import Session
 from honeylab.shell import commands_in
 
-# URLs before bare addresses: a URL contains a host or an IP, and is replaced whole.
-_URL = re.compile(r"\b(?:https?|ftp|tftp)://[^\s'\"`;|&<>)]+", re.IGNORECASE)
-_IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b")
-# Anything made of hex digits and colons is a candidate; only real IPv6 addresses (checked
-# by ipaddress) are replaced, so times like 10:30:15 survive.
-_IPV6_CANDIDATE = re.compile(r"(?<![\w:.])[0-9a-f]*:[0-9a-f:]+(?![\w:.])", re.IGNORECASE)
-
 
 def _ipv6(match: re.Match[str]) -> str:
-    try:
-        ipaddress.IPv6Address(match.group())
-    except ValueError:
-        return match.group()
-    return "<ip>"
+    return "<ip>" if is_ipv6(match.group()) else match.group()
 
 
 # A file under a scratch directory: bots name it per run (/tmp/.x8f2, /dev/shm/kworker).
@@ -48,9 +37,9 @@ _KEY = re.compile(r"\b(ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-nistp\d{3}) [A-Za-z0-9
 def normalise(line: str) -> str:
     """One command line with its variable parts replaced by placeholders."""
     line = _KEY.sub(r"\1 <key>", line)
-    line = _URL.sub("<url>", line)
-    line = _IPV4.sub("<ip>", line)
-    line = _IPV6_CANDIDATE.sub(_ipv6, line)
+    line = URL.sub("<url>", line)
+    line = IPV4.sub("<ip>", line)
+    line = IPV6_CANDIDATE.sub(_ipv6, line)
     line = _TEMP.sub(r"\g<dir>/<name>", line)
     line = _HEX.sub("<hex>", line)
     line = _RANDOM.sub("<rand>", line)
