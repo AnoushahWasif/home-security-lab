@@ -190,7 +190,7 @@ def test_show_prints_evidence_for_each_technique(logs):
     assert "T1098.004 Account Manipulation: SSH Authorized Keys" in out
     assert "https://attack.mitre.org/techniques/T1098/004/" in out
     assert 'command: echo "ssh-rsa' in out
-    assert "download: http://198.51.100.20/x86 (5e88" in out
+    assert "download: hxxp://198.51.100[.]20/x86 (5e88" in out
 
 
 def test_show_session_without_techniques(logs):
@@ -345,3 +345,13 @@ def test_show_explains_the_source_evidence(tmp_path):
     _, out, _ = run("show", "000000000003", str(one_guess_per_connection(tmp_path)))
     assert "source: 6 passwords for root over 6 connections from this source" in out
     assert "198.51.100.9" not in out
+
+
+# --- redaction in the CLI ----------------------------------------------------------------
+
+
+def test_show_defangs_urls_and_addresses(logs):
+    _, out, _ = run("show", "a1b2", str(logs))
+    assert "wget hxxp://198.51.100[.]20/x86" in out
+    assert "download: hxxp://198.51.100[.]20/x86 (5e88" in out
+    assert "http://" not in out and "198.51.100.20" not in out
