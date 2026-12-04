@@ -71,6 +71,8 @@ def rule(technique_id: str, name: str) -> Callable[[Rule], Rule]:
 
 def tag_session(session: Session, rules: list[tuple[Technique, Rule]] | None = None) -> list[Tag]:
     """Every technique with evidence in the session, by technique id."""
+    import honeylab.rules  # noqa: F401  (registers the rules; imported here to avoid a cycle)
+
     view = View(session)
     found: dict[Technique, list[Evidence]] = {}
     for technique, fn in RULES if rules is None else rules:

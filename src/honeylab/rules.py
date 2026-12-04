@@ -1,0 +1,33 @@
+"""The ATT&CK rules. Each returns the evidence it found; see honeylab.attack.
+
+Login rules look at one session. Most bots try one password per connection, so guessing
+spread over many connections from one source shows up when sessions are grouped
+(campaigns, day 5), not here.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Iterator
+
+from honeylab.attack import Evidence, View, rule
+
+GUESSING_MIN_PASSWORDS = 2
+
+
+def _login(attempt) -> Evidence:
+    outcome = "accepted" if attempt.success else "failed"
+    return Evidence(
+        attempt.timestamp, "login", f"{attempt.username} / {attempt.password} ({outcome})"
+    )
+
+
+@rule("T1110.001", "Brute Force: Password Guessing")
+def password_guessing(view: View) -> Iterator[Evidence]:
+    """One username tried with several different passwords in the session."""
+    by_user = defaultdict(list)
+    for attempt in view.session.logins:
+        by_user[attempt.username].append(attempt)
+    for attempts in by_user.values():
+        if len({a.password for a in attempts}) >= GUESSING_MIN_PASSWORDS:
+            yield from map(_login, attempts)
