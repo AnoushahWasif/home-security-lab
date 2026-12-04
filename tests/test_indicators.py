@@ -115,6 +115,10 @@ def test_file_stats_survives_odd_urls():
     from honeylab.sessions import Download
 
     s = make_session()
-    s.downloads = [Download(T0, "not a url", "a" * 64), Download(T0, None, "a" * 64)]
+    s.downloads = [
+        Download(T0, "not a url", "a" * 64),
+        Download(T0, None, "a" * 64),
+        Download(T0, "http://[::1/x", "a" * 64),
+    ]
     (only,) = file_stats([s])
-    assert (only.urls, only.hosts) == (1, 0)
+    assert (only.urls, only.hosts) == (2, 0)
