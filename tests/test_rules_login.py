@@ -70,3 +70,15 @@ def test_failed_logins_with_commands_are_not_valid_accounts():
 
 def test_harmless_session_gets_no_login_tags():
     assert tags(make_session()) == {}
+
+
+def test_fixture_bot_session_end_to_end():
+    from pathlib import Path
+
+    from honeylab.events import parse_lines
+    from honeylab.sessions import build_sessions
+
+    raw = (Path(__file__).parent / "fixtures" / "synthetic.jsonl").read_bytes().splitlines()
+    bot, telnet = build_sessions(parse_lines(raw))
+    assert {"T1110.001", "T1078"} <= tags(bot).keys()
+    assert tags(telnet) == {}  # one failed login, nothing else
