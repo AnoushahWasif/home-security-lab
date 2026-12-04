@@ -25,6 +25,11 @@ uv run honeylab sessions data/ --list
 
 # One session in full, with each ATT&CK technique and the evidence behind it
 uv run honeylab show a1b2c3 data/
+
+# Downloaded files by hash, and sessions grouped into campaigns
+uv run honeylab downloads data/
+uv run honeylab campaigns data/
+uv run honeylab campaigns data/ --id S-1a2b3c4d
 ```
 
 ## Architecture
