@@ -11,7 +11,7 @@ from typing import TextIO
 from honeylab import __version__
 from honeylab.attack import Tag, tag_session
 from honeylab.events import safe_text
-from honeylab.indicators import file_stats
+from honeylab.indicators import file_stats, installed_keys
 from honeylab.reader import ReadStats, log_files, read_events
 from honeylab.sessions import Session, build_sessions
 
@@ -141,6 +141,14 @@ def _show_one(s: Session, out: TextIO) -> None:
             print(f"    {safe_text(item, 300)}", file=out)
         if len(items) > MAX_SHOWN:
             print(f"    ({len(items) - MAX_SHOWN} more)", file=out)
+    keys = installed_keys(s)
+    if keys:
+        print("  installed keys:", file=out)
+        for key in keys:
+            print(
+                f"    {key.fingerprint} {key.key_type} {safe_text(key.comment, 64)}".rstrip(),
+                file=out,
+            )
     tags = tag_session(s)
     print("  techniques:" if tags else "  techniques: none", file=out)
     for tag in tags:

@@ -229,3 +229,17 @@ def test_downloads_when_there_are_none(tmp_path):
     (tmp_path / "cowrie.json").write_bytes(b"".join(LINES[12:]))
     _, out, _ = run("downloads", str(tmp_path))
     assert "no files were downloaded" in out
+
+
+def test_show_lists_installed_key_fingerprints(tmp_path):
+    from test_indicators import fake_key
+
+    from honeylab.indicators import key_fingerprint
+
+    material = fake_key()
+    line = json.loads(LINES[6])
+    line["input"] = f'echo "ssh-ed25519 {material} mdrfckr" >> ~/.ssh/authorized_keys'
+    (tmp_path / "cowrie.json").write_bytes(LINES[0] + json.dumps(line).encode() + b"\n")
+    _, out, _ = run("show", "a1b2", str(tmp_path))
+    assert "installed keys:" in out
+    assert f"{key_fingerprint('ssh-ed25519', material)} ssh-ed25519 mdrfckr" in out
