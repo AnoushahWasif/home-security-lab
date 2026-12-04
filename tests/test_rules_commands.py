@@ -162,3 +162,23 @@ def test_rc_scripts(line):
 @pytest.mark.parametrize("line", ["cat /etc/rc.local", "ls /etc/init.d/"])
 def test_not_rc_scripts(line):
     assert "T1037.004" not in tags(make_session([line]))
+
+
+# --- T1546.004 shell configuration -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "echo '/tmp/.x &' >> ~/.bashrc",
+        "echo /tmp/.x >> /root/.profile",
+        "cp /tmp/x /etc/profile.d/x.sh",
+    ],
+)
+def test_shell_config(line):
+    assert tags(make_session([line]))["T1546.004"] == [line]
+
+
+@pytest.mark.parametrize("line", ["cat ~/.bashrc", "source ~/.bashrc"])
+def test_not_shell_config(line):
+    assert "T1546.004" not in tags(make_session([line]))

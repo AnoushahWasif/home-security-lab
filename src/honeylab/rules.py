@@ -174,3 +174,14 @@ def rc_scripts(view: View) -> Iterator[Evidence]:
     for line, cmd in view.simple:
         if any(p.startswith(_RC_PATHS) for p in writes(cmd)):
             yield _command(line)
+
+
+_SHELL_CONFIGS = (".bashrc", ".bash_profile", ".profile", ".bash_login", ".zshrc", "/etc/profile")
+
+
+@rule("T1546.004", "Event Triggered Execution: Unix Shell Configuration Modification")
+def shell_config(view: View) -> Iterator[Evidence]:
+    """Writing to a shell start-up file, so the malware runs on every login."""
+    for line, cmd in view.simple:
+        if any(p.endswith(_SHELL_CONFIGS) or "/etc/profile.d/" in p for p in writes(cmd)):
+            yield _command(line)
