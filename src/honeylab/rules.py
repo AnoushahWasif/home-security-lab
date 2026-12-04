@@ -243,3 +243,42 @@ def immutable_flags(view: View) -> Iterator[Evidence]:
     for line, cmd in view.simple:
         if cmd.name in ("chattr", "lockr") and any(a[:1] in "+-=" and len(a) > 1 for a in cmd.args):
             yield _command(line)
+
+
+# Security tools bots switch off: Linux's own, and the cloud agents mining scripts target
+# (Alibaba Cloud's aegis/aliyun, Tencent Cloud's YunJing/qcloud).
+_SECURITY_TOOLS = (
+    "apparmor",
+    "selinux",
+    "auditd",
+    "aegis",
+    "aliyun",
+    "yunjing",
+    "qcloud",
+    "falcon",
+)
+_STOP = {"stop", "disable", "mask", "kill"}
+
+
+def _security_tool(name: str) -> bool:
+    return any(tool in name.lower() for tool in _SECURITY_TOOLS)
+
+
+@rule("T1562.001", "Impair Defenses: Disable or Modify Tools")
+def disable_security_tools(view: View) -> Iterator[Evidence]:
+    """setenforce 0, or stopping, disabling or killing a security service or agent."""
+    for line, cmd in view.simple:
+        args = list(cmd.args)
+        if (
+            (cmd.name == "setenforce" and args[:1] == ["0"])
+            or (cmd.name == "systemctl" and set(args) & _STOP and any(map(_security_tool, args)))
+            or (
+                cmd.name == "service"
+                and len(args) >= 2
+                and args[1] == "stop"
+                and _security_tool(args[0])
+            )
+            or (cmd.name in ("kill", "pkill", "killall") and any(map(_security_tool, args)))
+            or any(_security_tool(p) and "uninstall" in p.lower() for p in cmd.argv)
+        ):
+            yield _command(line)

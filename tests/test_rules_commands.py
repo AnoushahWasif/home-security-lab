@@ -264,3 +264,29 @@ def test_immutable_flags(line):
 @pytest.mark.parametrize("line", ["chmod +x x86", "lsattr ~/.ssh", "chattr"])
 def test_not_immutable_flags(line):
     assert "T1222.002" not in tags(make_session([line]))
+
+
+# --- T1562.001 disable security tools ----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "setenforce 0",
+        "systemctl stop apparmor",
+        "systemctl disable --now auditd",
+        "service aegis stop",
+        "pkill -9 AliYunDun",
+        "killall YunJing",
+        "/usr/local/aegis/uninstall.sh",
+    ],
+)
+def test_disable_security_tools(line):
+    assert tags(make_session([line]))["T1562.001"] == [line]
+
+
+@pytest.mark.parametrize(
+    "line", ["setenforce 1", "getenforce", "systemctl status auditd", "systemctl stop nginx"]
+)
+def test_not_disable_security_tools(line):
+    assert "T1562.001" not in tags(make_session([line]))
