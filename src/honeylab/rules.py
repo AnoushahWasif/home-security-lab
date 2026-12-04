@@ -222,3 +222,14 @@ def account_access_removal(view: View) -> Iterator[Evidence]:
             or (cmd.name == "usermod" and any(a in ("-p", "--password") for a in cmd.args))
         ):
             yield _command(line)
+
+
+@rule("T1136.001", "Create Account: Local Account")
+def create_local_account(view: View) -> Iterator[Evidence]:
+    """Adding a user (often with uid 0) as a second way back in: useradd, adduser, or a
+    line appended to /etc/passwd."""
+    for line, cmd in view.simple:
+        if (cmd.name in ("useradd", "adduser") and cmd.args) or any(
+            p in ("/etc/passwd", "/etc/shadow") for p in writes(cmd)
+        ):
+            yield _command(line)

@@ -231,3 +231,23 @@ def test_account_access_removal(line):
 @pytest.mark.parametrize("line", ["passwd -S root", "cat /etc/passwd", "usermod -aG wheel x"])
 def test_not_account_access_removal(line):
     assert "T1531" not in tags(make_session([line]))
+
+
+# --- T1136.001 create local account ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "useradd -o -u 0 -g 0 -M -d /root -s /bin/bash sysadm",
+        "adduser --disabled-password gopher",
+        "echo 'x:$1$abc:0:0::/root:/bin/sh' >> /etc/passwd",
+    ],
+)
+def test_create_account(line):
+    assert tags(make_session([line]))["T1136.001"] == [line]
+
+
+@pytest.mark.parametrize("line", ["cat /etc/passwd", "useradd", "id"])
+def test_not_create_account(line):
+    assert "T1136.001" not in tags(make_session([line]))
