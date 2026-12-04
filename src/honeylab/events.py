@@ -232,16 +232,21 @@ def parse_lines(lines: Iterable[str | bytes], stats: ParseStats | None = None) -
 
 # C0 and C1 controls (ANSI escapes start with \x1b or \x9b), zero-width and bidi overrides
 # (which can make a command read differently from what runs), line/paragraph separators.
-_UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f​-‏ -‮⁦-⁩﻿]")
+_UNSAFE = re.compile(r"[\\\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]")
 
 
 def _escape(match: re.Match[str]) -> str:
-    code = ord(match.group())
+    char = match.group()
+    if char == "\\":
+        return "\\\\"  # a typed backslash is doubled, so typed "\\x1b" can't pose as an escape
+    code = ord(char)
     return f"\\x{code:02x}" if code < 0x100 else f"\\u{code:04x}"
 
 
 def safe_text(value: str, limit: int = 200) -> str:
     """Attacker text made safe to print: unsafe characters shown as \\xNN or \\uNNNN, so an
-    escape sequence can't drive the terminal, then cut to `limit` characters."""
+    escape sequence can't drive the terminal, then cut to `limit` characters. A typed
+    backslash is shown doubled, so every single backslash in the output starts an escape
+    added here, and nothing the attacker typed can look like one."""
     shown = _UNSAFE.sub(_escape, _clean_text(value))
     return shown if len(shown) <= limit else shown[:limit] + "…"
