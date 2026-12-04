@@ -32,3 +32,31 @@ def test_nothing_live_is_left():
 
 def test_ipv6_at_the_end_of_a_sentence_is_defanged():
     assert defang("seen from 2001:db8::42.") == "seen from 2001[:]db8[:][:]42."
+
+
+# --- the guard ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("from 203.0.113.7 at 10:30:15", ["203.0.113.7"]),
+        ("nc 203.0.113.9:4444", ["203.0.113.9"]),
+        ("src 2001:db8::42.", ["2001:db8::42"]),
+        ("a ::ffff:198.51.100.1 b", ["198.51.100.1"]),
+        ("hxxp://198.51.100[.]20/x86 and 2001[:]db8[:][:]42", []),
+        ("version 999.1.1.1 and 1.2.3", []),
+        ("time 10:30:15, hash 5e884898da28", []),
+    ],
+)
+def test_find_addresses(text, found):
+    from honeylab.redact import find_addresses
+
+    assert find_addresses(text) == found
+
+
+def test_defanged_text_passes_the_guard():
+    from honeylab.redact import find_addresses
+
+    text = "wget http://198.51.100.20/x; tftp 203.0.113.9; ping 2001:db8::42"
+    assert find_addresses(text) and not find_addresses(defang(text))
