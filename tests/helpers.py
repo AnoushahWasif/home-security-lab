@@ -14,3 +14,10 @@ def make_session(commands: list[str] = (), logins: list[tuple[str, str, bool]] =
     s.logins = [LoginAttempt(next(clock), u, p, ok) for u, p, ok in logins]
     s.commands = [Command(next(clock), c) for c in commands]
     return s
+
+
+def tags(session: Session) -> dict[str, list[str]]:
+    """Technique id -> evidence details, for asserting on."""
+    from honeylab.attack import tag_session
+
+    return {t.technique.id: [e.detail for e in t.evidence] for t in tag_session(session)}
