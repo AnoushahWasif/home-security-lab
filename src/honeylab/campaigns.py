@@ -8,8 +8,10 @@ library is shared by whole unrelated botnets.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime
 
 from honeylab.indicators import indicators
 from honeylab.sessions import Session
@@ -75,3 +77,46 @@ def group_sessions(sessions: Iterable[Session]) -> list[Group]:
         group_links = set().union(*(per_session[i] for i in indexes)) & shared
         groups.append(Group([sessions[i] for i in indexes], group_links))
     return groups
+
+
+_STRENGTH = {KEY: 0, FILE: 1, SHAPE: 2}
+
+
+@dataclass
+class Campaign:
+    id: str
+    anchor: tuple[str, str]  # the link the id is made from
+    sessions: list[Session]  # oldest first
+    links: set[tuple[str, str]]
+
+    @property
+    def sources(self) -> int:
+        return len({s.src_ip for s in self.sessions})
+
+    @property
+    def first_seen(self) -> datetime:
+        return self.sessions[0].start
+
+    @property
+    def last_seen(self) -> datetime:
+        return max(s.end for s in self.sessions)
+
+
+def _campaign_id(kind: str, value: str) -> str:
+    return f"{kind[0].upper()}-" + hashlib.sha256(f"{kind}:{value}".encode()).hexdigest()[:8]
+
+
+def find_campaigns(sessions: Iterable[Session]) -> list[Campaign]:
+    """Campaigns, most sessions first. Each id comes from the campaign's strongest link
+    (key, then file, then shape), the earliest seen of those, so it stays the same as new
+    sessions join, unless two campaigns merge, when the older anchor wins."""
+    found = []
+    for group in group_sessions(sessions):
+        members = sorted(group.sessions, key=lambda s: (s.start, s.sensor, s.id))
+        first_seen = {}
+        for s in members:
+            for link in links(s) & group.links:
+                first_seen.setdefault(link, s.start)
+        anchor = min(group.links, key=lambda link: (_STRENGTH[link[0]], first_seen[link], link[1]))
+        found.append(Campaign(_campaign_id(*anchor), anchor, members, group.links))
+    return sorted(found, key=lambda c: (-len(c.sessions), c.first_seen, c.id))
