@@ -40,3 +40,27 @@ def test_sources_are_not_mixed():
     passwords = ["a1", "b2", "c3", "d4", "e5", "f6"]
     split = [connection(i, [("root", p)], src=f"198.51.100.{i}") for i, p in enumerate(passwords)]
     assert source_findings(split) == []
+
+
+def test_tag_sessions_adds_source_evidence_to_each_connection():
+    from honeylab.attack import tag_session, tag_sessions
+
+    passwords = ["123456", "admin", "root", "password", "qwerty"]
+    sessions = [connection(i, [("root", p)]) for i, p in enumerate(passwords)]
+    assert all(tag_session(s) == [] for s in sessions)  # alone, each looks like nothing
+    for tags in tag_sessions(sessions):
+        (tag,) = tags
+        assert tag.technique.id == "T1110.001"
+        assert tag.technique.name == "Brute Force: Password Guessing"
+        assert tag.evidence[0].kind == "source"
+
+
+def test_source_and_session_evidence_merge_under_one_tag():
+    from honeylab.attack import tag_sessions
+
+    first = connection(0, [("root", "a"), ("root", "b")])  # guessing within the session too
+    rest = [connection(i, [("root", p)]) for i, p in enumerate(["c", "d", "e"], start=1)]
+    tags = tag_sessions([first, *rest])
+    (tag,) = tags[0]
+    assert {e.kind for e in tag.evidence} == {"login", "source"}
+    assert tag.total == 3  # two logins and the source finding
