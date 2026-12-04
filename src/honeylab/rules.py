@@ -138,3 +138,12 @@ def _piped_to_shell(line: Command) -> bool:
     """`curl http://x/s | sh`: the line pipes into a shell."""
     names = [c.name for c in commands_in(line.input)]
     return any(n in ("sh", "bash", "ash", "dash") for n in names[1:])
+
+
+@rule("T1098.004", "Account Manipulation: SSH Authorized Keys")
+def ssh_authorized_keys(view: View) -> Iterator[Evidence]:
+    """Writing to an authorized_keys file: the attacker's key gives them a way back in
+    that survives a password change. Reading or listing it isn't tagged."""
+    for line, cmd in view.simple:
+        if any("authorized_keys" in path for path in writes(cmd)):
+            yield _command(line)

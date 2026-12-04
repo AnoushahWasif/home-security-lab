@@ -91,3 +91,31 @@ def test_cowrie_download_record_is_evidence():
         Download(T0, "http://y/z", None, True),
     ]
     assert tags(s)["T1105"] == ["http://198.51.100.20/x (" + "ab" * 32 + ")", "http://y/z (failed)"]
+
+
+# --- T1098.004 SSH authorized keys -------------------------------------------------------
+
+MDRFCKR = (
+    "cd ~; chattr -ia .ssh; lockr -ia .ssh; cd ~ && rm -rf .ssh && mkdir .ssh && "
+    'echo "ssh-rsa AAAAB3NzaC1yc2E mdrfckr">>.ssh/authorized_keys && chmod -R go= ~/.ssh'
+)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        MDRFCKR,
+        "echo ssh-rsa AAAA > /root/.ssh/authorized_keys",
+        "echo ssh-rsa AAAA | tee -a ~/.ssh/authorized_keys2",
+        "cp /tmp/k ~/.ssh/authorized_keys",
+    ],
+)
+def test_authorized_keys(line):
+    assert tags(make_session([line]))["T1098.004"] == [line]
+
+
+@pytest.mark.parametrize(
+    "line", ["cat ~/.ssh/authorized_keys", "ls -la .ssh", "echo authorized_keys"]
+)
+def test_not_authorized_keys(line):
+    assert "T1098.004" not in tags(make_session([line]))
