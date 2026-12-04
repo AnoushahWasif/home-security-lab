@@ -26,9 +26,21 @@ def _ipv6(match: re.Match[str]) -> str:
     return "<ip>"
 
 
+# A file under a scratch directory: bots name it per run (/tmp/.x8f2, /dev/shm/kworker).
+_TEMP = re.compile(r"(?P<dir>/(?:tmp|var/tmp|dev/shm|run/shm))/[^\s'\"`;|&<>)]+")
+# Random-looking words: long hex, or long mixed letters and digits (wallets, tokens).
+_HEX = re.compile(r"\b[0-9a-f]{12,}\b", re.IGNORECASE)
+_RANDOM = re.compile(r"\b(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{16,}\b")
+_NUMBER = re.compile(r"\b\d{4,}\b")
+
+
 def normalise(line: str) -> str:
     """One command line with its variable parts replaced by placeholders."""
     line = _URL.sub("<url>", line)
     line = _IPV4.sub("<ip>", line)
     line = _IPV6_CANDIDATE.sub(_ipv6, line)
+    line = _TEMP.sub(r"\g<dir>/<name>", line)
+    line = _HEX.sub("<hex>", line)
+    line = _RANDOM.sub("<rand>", line)
+    line = _NUMBER.sub("<n>", line)
     return " ".join(line.split())

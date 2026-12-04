@@ -28,3 +28,27 @@ def test_two_bots_same_script_same_shape():
 def test_times_and_versions_are_not_addresses():
     assert normalise("echo 10:30:15") == "echo 10:30:15"
     assert normalise("apt install a=1.2.3") == "apt install a=1.2.3"
+
+
+@pytest.mark.parametrize(
+    ("line", "shape"),
+    [
+        ("chmod +x /tmp/.x8f2; /tmp/.x8f2", "chmod +x /tmp/<name>; /tmp/<name>"),
+        ("cd /dev/shm/kworker && ./run", "cd /dev/shm/<name> && ./run"),
+        ("cd /tmp", "cd /tmp"),
+        ("echo 5e884898da28047151d0e56f8dc6292773603d0d", "echo <hex>"),
+        ("./x -u 4A9pKq2Ld8Rt7Vn3Zb1Xc5", "./x -u <rand>"),
+        ("sleep 86400", "sleep <n>"),
+        ("sleep 30", "sleep 30"),
+        ("cat /proc/cpuinfo", "cat /proc/cpuinfo"),
+        ("chmod 777 x86_64", "chmod 777 x86_64"),
+    ],
+)
+def test_per_run_names(line, shape):
+    assert normalise(line) == shape
+
+
+def test_ordinary_long_words_stay():
+    assert normalise("systemctl disable unattended-upgrades") == (
+        "systemctl disable unattended-upgrades"
+    )
