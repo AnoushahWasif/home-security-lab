@@ -10,10 +10,12 @@ from typing import TextIO
 
 from honeylab import __version__
 from honeylab.attack import Tag, tag_session
+from honeylab.campaigns import Campaign, find_campaigns
 from honeylab.events import safe_text
 from honeylab.indicators import file_stats, installed_keys
 from honeylab.reader import ReadStats, log_files, read_events
 from honeylab.sessions import Session, build_sessions
+from honeylab.shapes import session_shape
 
 
 def _summary(stats: ReadStats, sessions: list[Session], tags: list[list[Tag]], out: TextIO) -> None:
@@ -111,8 +113,11 @@ def _sessions(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
 MAX_SHOWN = 50  # logins or commands printed per session; the rest are counted
 
 
-def _show_one(s: Session, out: TextIO) -> None:
+def _show_one(s: Session, out: TextIO, campaign: Campaign | None = None) -> None:
     print(f"session {safe_text(s.id)} on {safe_text(s.sensor) or '?'}", file=out)
+    if campaign:
+        others = len(campaign.sessions) - 1
+        print(f"  campaign {campaign.id} (with {others} other sessions)", file=out)
     print(
         f"  {s.start:%Y-%m-%d %H:%M:%S} UTC, {s.duration:.1f}s, {safe_text(s.protocol or '?')}"
         + (", partial" if s.partial else ""),
@@ -163,14 +168,16 @@ def _show(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     if not _logs_found(args.paths, err):
         return 2
     wanted = args.session.lower()
-    found = [s for s in build_sessions(read_events(args.paths)) if s.id.startswith(wanted)]
+    sessions = build_sessions(read_events(args.paths))
+    found = [s for s in sessions if s.id.startswith(wanted)]
     if not found:
         print(f"honeylab: no session starting with {safe_text(wanted, 40)}", file=err)
         return 1
+    campaign_of = {id(s): c for c in find_campaigns(sessions) for s in c.sessions}
     for i, s in enumerate(found):
         if i:
             print(file=out)
-        _show_one(s, out)
+        _show_one(s, out, campaign_of.get(id(s)))
     return 0
 
 
@@ -195,6 +202,70 @@ def _downloads(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         )
     if len(shown) < len(stats):
         print(f"({len(stats) - len(shown)} more; --limit 0 for all)", file=out)
+    return 0
+
+
+def _link_text(kind: str, value: str) -> str:
+    return f"{kind} {value[:19] if kind == 'key' else value[:16]}"
+
+
+def _campaign_detail(c: Campaign, out: TextIO) -> None:
+    print(
+        f"campaign {c.id}: {len(c.sessions)} sessions from {c.sources} sources, "
+        f"{c.first_seen:%Y-%m-%d %H:%M} to {c.last_seen:%Y-%m-%d %H:%M} UTC",
+        file=out,
+    )
+    print(f"  id from: {_link_text(*c.anchor)}", file=out)
+    print("  linked by:", file=out)
+    for kind, value in sorted(c.links):
+        print(f"    {_link_text(kind, value)}", file=out)
+    clients = Counter((s.client_version or "?", s.hassh or "?") for s in c.sessions)
+    print("  clients (labels only, never used to link):", file=out)
+    for (version, hassh), n in clients.most_common(5):
+        print(f"    {n:>5}  {safe_text(version, 40)}  hassh {hassh}", file=out)
+    shape = next((session_shape(s) for s in c.sessions if not session_shape(s).trivial), None)
+    if shape:
+        print("  script (first session's shape):", file=out)
+        for line in shape.lines[:MAX_SHOWN]:
+            print(f"    {safe_text(line, 300)}", file=out)
+    print("  sessions:", file=out)
+    for s in c.sessions[:MAX_SHOWN]:
+        techniques = ",".join(t.technique.id for t in tag_session(s))
+        print(f"    {s.start:%Y-%m-%d %H:%M:%S} {safe_text(s.id)}  {techniques}", file=out)
+    if len(c.sessions) > MAX_SHOWN:
+        print(f"    ({len(c.sessions) - MAX_SHOWN} more)", file=out)
+
+
+def _campaigns(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    if not _logs_found(args.paths, err):
+        return 2
+    found = find_campaigns(build_sessions(read_events(args.paths)))
+    if args.id:
+        wanted = [c for c in found if c.id.lower() == args.id.lower()]
+        if not wanted:
+            print(f"honeylab: no campaign {safe_text(args.id, 20)}", file=err)
+            return 1
+        _campaign_detail(wanted[0], out)
+        return 0
+    if not found:
+        print("no campaigns: no two sessions share a key, a file or a command shape", file=out)
+        return 0
+    print(
+        f"{'campaign':<10} {'sessions':>8} {'sources':>7}  {'first seen (UTC)':<16}  "
+        f"{'last seen (UTC)':<16}  {'linked by':<24} techniques",
+        file=out,
+    )
+    shown = found if args.limit <= 0 else found[: args.limit]
+    for c in shown:
+        kinds = sorted({kind for kind, _ in c.links}, key=["key", "file", "shape"].index)
+        techniques = sorted({t.technique.id for s in c.sessions for t in tag_session(s)})
+        print(
+            f"{c.id:<10} {len(c.sessions):>8} {c.sources:>7}  {c.first_seen:%Y-%m-%d %H:%M}  "
+            f"{c.last_seen:%Y-%m-%d %H:%M}  {'+'.join(kinds):<24} {','.join(techniques)}",
+            file=out,
+        )
+    if len(shown) < len(found):
+        print(f"({len(found) - len(shown)} more; --limit 0 for all)", file=out)
     return 0
 
 
@@ -237,6 +308,17 @@ def main(
     downloads.add_argument("paths", nargs="+", type=Path, help="log files or folders")
     downloads.add_argument("--limit", type=int, default=50, help="files to list (0: all)")
 
+    campaigns = commands.add_parser(
+        "campaigns",
+        help="sessions grouped into campaigns by shared keys, files and command shapes",
+        description="Group sessions from many sources into campaigns: sessions that share "
+        "an installed SSH key, a downloaded file, or a non-trivial command shape. Sources "
+        "are counted, never listed.",
+    )
+    campaigns.add_argument("paths", nargs="+", type=Path, help="log files or folders")
+    campaigns.add_argument("--limit", type=int, default=50, help="campaigns to list (0: all)")
+    campaigns.add_argument("--id", help="show one campaign in detail")
+
     args = parser.parse_args(argv)
     if args.command == "sessions":
         return _sessions(args, out, err)
@@ -244,5 +326,7 @@ def main(
         return _show(args, out, err)
     if args.command == "downloads":
         return _downloads(args, out, err)
+    if args.command == "campaigns":
+        return _campaigns(args, out, err)
     parser.print_help(out)
     return 0

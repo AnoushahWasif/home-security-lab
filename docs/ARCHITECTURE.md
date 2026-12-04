@@ -71,7 +71,12 @@ Rules are tested against hand-made sessions, with near misses for each (reading 
 
 ## Campaigns
 
-Bots from thousands of IPs run the same script. Sessions are grouped when they share a command sequence (normalised: temp file names and URLs replaced), an SSH key they install, a download hash, or a client fingerprint. A campaign gets a stable id from its earliest strong evidence (key or hash before command shape), so it keeps its id as new sessions arrive.
+Bots from thousands of IPs run the same script. Sessions are linked when they share:
+- an **SSH key** they write to `authorized_keys` (fingerprinted as `ssh-keygen` does; the type inside the key must match, so junk can't pass as a key),
+- a **downloaded file** (SHA-256 recorded by Cowrie),
+- a **command shape**: their commands with URLs, IPs, temp file names, random strings, long numbers and key material replaced. Shapes that only look around (`uname -a; exit`) or are under 30 characters don't link: those are common to unrelated botnets.
+
+Links chain (A shares a key with B, B a file with C: one campaign). A campaign needs two or more sessions. Its id comes from its strongest link (key, then file, then shape), the earliest seen of those: `K-`, `F-` or `S-` and 8 hex characters. It stays the same as new sessions join; if two campaigns merge, the older anchor wins. `honeylab campaigns` lists them; `--id` shows one with its links, clients and script.
 
 ## Privacy
 
@@ -122,6 +127,7 @@ The plan is to collect for 2 to 4 weeks, then `terraform destroy`: about $5 to $
 9. **The network-intrusion-detection model isn't plugged in yet.** It was trained on UNSW-NB15 flow features (from Argus and Bro), which Cowrie's logs don't have. Scoring live flows needs Zeek on the box and a feature mapping that covers only part of the model's inputs. That's a separate experiment, after B3 is finished.
 10. **Repeated events are expected and dropped on read** (day 3). The live log is re-sent hourly and its day is shipped again when it closes, so the reader drops any event identical to one already read (same sensor, session, type, time, source and fields). Simpler and safer than having the box track what it already sent.
 11. **Technique ids corrected while building the rules** (day 4). `chattr` is T1222.002 (permissions), not T1562; `.bashrc` edits are T1546.004, not T1037; RC scripts are T1037.004. Added T1136.001 (new accounts), T1546.004 and T1562.004 (firewall), which bots use often. Login rules see one session; guessing spread over many connections is grouped by source in day 5 (#16).
+12. **The client fingerprint is a label, never a link** (day 5). HASSH and client version are shared by everything built on one SSH library (most Go bots look the same), so linking on them would merge unrelated botnets into one campaign. They're shown per campaign to describe it.
 
 ## Plan
 
