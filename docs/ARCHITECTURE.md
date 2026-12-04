@@ -48,8 +48,8 @@ Each rule names the evidence that triggered it, so every tag can be checked by h
 
 | Behaviour seen | Technique |
 |----------------|-----------|
-| One username tried with 2+ passwords in a session | T1110.001 Password Guessing |
-| One password tried against 3+ usernames in a session | T1110.003 Password Spraying |
+| One username tried with 2+ passwords in a session, or 5+ across 2+ connections from one source | T1110.001 Password Guessing |
+| One password tried against 3+ usernames in a session, or 5+ across 2+ connections from one source | T1110.003 Password Spraying |
 | Login accepted, then commands | T1078 Valid Accounts |
 | `uname`, `lscpu`, `nproc`, `free`, reading `/proc/cpuinfo` or `/etc/os-release` | T1082 System Information Discovery |
 | `wget`, `tftp`, `scp`, `curl` that saves or pipes into a shell, or a download Cowrie recorded | T1105 Ingress Tool Transfer |
@@ -126,7 +126,7 @@ The plan is to collect for 2 to 4 weeks, then `terraform destroy`: about $5 to $
 8. **Downloads: hash, then delete.** Samples are useful to other researchers, but keeping and sharing live malware is a risk I don't need for this project. Hashes can be looked up on public services by anyone.
 9. **The network-intrusion-detection model isn't plugged in yet.** It was trained on UNSW-NB15 flow features (from Argus and Bro), which Cowrie's logs don't have. Scoring live flows needs Zeek on the box and a feature mapping that covers only part of the model's inputs. That's a separate experiment, after B3 is finished.
 10. **Repeated events are expected and dropped on read** (day 3). The live log is re-sent hourly and its day is shipped again when it closes, so the reader drops any event identical to one already read (same sensor, session, type, time, source and fields). Simpler and safer than having the box track what it already sent.
-11. **Technique ids corrected while building the rules** (day 4). `chattr` is T1222.002 (permissions), not T1562; `.bashrc` edits are T1546.004, not T1037; RC scripts are T1037.004. Added T1136.001 (new accounts), T1546.004 and T1562.004 (firewall), which bots use often. Login rules see one session; guessing spread over many connections is grouped by source in day 5 (#16).
+11. **Technique ids corrected while building the rules** (day 4). `chattr` is T1222.002 (permissions), not T1562; `.bashrc` edits are T1546.004, not T1037; RC scripts are T1037.004. Added T1136.001 (new accounts), T1546.004 and T1562.004 (firewall), which bots use often. Most bots try one password per connection, so guessing is also counted per source across all its connections (day 5); that finding is evidence in each session it involved.
 12. **The client fingerprint is a label, never a link** (day 5). HASSH and client version are shared by everything built on one SSH library (most Go bots look the same), so linking on them would merge unrelated botnets into one campaign. They're shown per campaign to describe it.
 
 ## Plan
