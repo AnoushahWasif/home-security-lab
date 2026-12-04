@@ -1,0 +1,61 @@
+"""The ATT&CK rules. Each returns the evidence it found; see honeylab.attack.
+
+Login rules look at one session. Most bots try one password per connection, so guessing
+spread over many connections from one source shows up when sessions are grouped
+(campaigns, day 5), not here.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Iterator
+
+from honeylab.attack import Evidence, View, rule
+
+GUESSING_MIN_PASSWORDS = 2
+
+
+def _login(attempt) -> Evidence:
+    outcome = "accepted" if attempt.success else "failed"
+    return Evidence(
+        attempt.timestamp, "login", f"{attempt.username} / {attempt.password} ({outcome})"
+    )
+
+
+@rule("T1110.001", "Brute Force: Password Guessing")
+def password_guessing(view: View) -> Iterator[Evidence]:
+    """One username tried with several different passwords in the session."""
+    by_user = defaultdict(list)
+    for attempt in view.session.logins:
+        by_user[attempt.username].append(attempt)
+    for attempts in by_user.values():
+        if len({a.password for a in attempts}) >= GUESSING_MIN_PASSWORDS:
+            yield from map(_login, attempts)
+
+
+SPRAYING_MIN_USERS = 3
+
+
+@rule("T1110.003", "Brute Force: Password Spraying")
+def password_spraying(view: View) -> Iterator[Evidence]:
+    """One password tried against several different usernames in the session."""
+    by_password = defaultdict(list)
+    for attempt in view.session.logins:
+        by_password[attempt.password].append(attempt)
+    for attempts in by_password.values():
+        if len({a.username for a in attempts}) >= SPRAYING_MIN_USERS:
+            yield from map(_login, attempts)
+
+
+@rule("T1078", "Valid Accounts")
+def valid_accounts(view: View) -> Iterator[Evidence]:
+    """A login was accepted and then used: at least one command after it. An accepted
+    login with nothing after it is a scanner checking credentials, not use of them."""
+    accepted = [a for a in view.session.logins if a.success]
+    if not accepted:
+        return
+    first = min(accepted, key=lambda a: a.timestamp)
+    after = [c for c in view.session.commands if c.timestamp >= first.timestamp]
+    if after:
+        yield _login(first)
+        yield Evidence(after[0].timestamp, "command", after[0].input)
