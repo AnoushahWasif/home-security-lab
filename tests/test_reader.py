@@ -243,3 +243,39 @@ def test_show_lists_installed_key_fingerprints(tmp_path):
     _, out, _ = run("show", "a1b2", str(tmp_path))
     assert "installed keys:" in out
     assert f"{key_fingerprint('ssh-ed25519', material)} ssh-ed25519 mdrfckr" in out
+
+
+# --- honeylab campaigns ------------------------------------------------------------------
+
+
+def two_bots_same_script(tmp_path: Path) -> Path:
+    """The fixture's bot session, and a second bot running the same script from another
+    address with another download server."""
+    second = []
+    for raw in LINES[:12]:
+        event = json.loads(raw)
+        event["session"] = "b2b2b2b2b2b2"
+        event["src_ip"] = "198.51.100.77"
+        event["timestamp"] = event["timestamp"].replace("T10:", "T11:")
+        for field in ("input", "url"):
+            if field in event:
+                event[field] = event[field].replace("198.51.100.20", "203.0.113.50")
+        second.append(json.dumps(event).encode() + b"\n")
+    (tmp_path / "cowrie.json").write_bytes(b"".join(LINES[:12]) + b"".join(second))
+    return tmp_path
+
+
+def test_campaigns_lists_the_shared_script(tmp_path):
+    code, out, _ = run("campaigns", str(two_bots_same_script(tmp_path)))
+    assert code == 0
+    row = out.splitlines()[1].split()
+    assert row[1:3] == ["2", "2"]  # two sessions, two sources
+    assert "file+shape" in out  # same file hash and same command shape
+    assert "T1105" in out
+    for ip in ("203.0.113.7", "198.51.100.77", "198.51.100.20", "203.0.113.50"):
+        assert ip not in out
+
+
+def test_no_campaigns(logs):
+    _, out, _ = run("campaigns", str(logs))
+    assert "no campaigns" in out

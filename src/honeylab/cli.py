@@ -10,6 +10,7 @@ from typing import TextIO
 
 from honeylab import __version__
 from honeylab.attack import Tag, tag_session
+from honeylab.campaigns import find_campaigns
 from honeylab.events import safe_text
 from honeylab.indicators import file_stats, installed_keys
 from honeylab.reader import ReadStats, log_files, read_events
@@ -198,6 +199,36 @@ def _downloads(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     return 0
 
 
+def _link_text(kind: str, value: str) -> str:
+    return f"{kind} {value[:19] if kind == 'key' else value[:16]}"
+
+
+def _campaigns(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    if not _logs_found(args.paths, err):
+        return 2
+    found = find_campaigns(build_sessions(read_events(args.paths)))
+    if not found:
+        print("no campaigns: no two sessions share a key, a file or a command shape", file=out)
+        return 0
+    print(
+        f"{'campaign':<10} {'sessions':>8} {'sources':>7}  {'first seen (UTC)':<16}  "
+        f"{'last seen (UTC)':<16}  {'linked by':<24} techniques",
+        file=out,
+    )
+    shown = found if args.limit <= 0 else found[: args.limit]
+    for c in shown:
+        kinds = sorted({kind for kind, _ in c.links}, key=["key", "file", "shape"].index)
+        techniques = sorted({t.technique.id for s in c.sessions for t in tag_session(s)})
+        print(
+            f"{c.id:<10} {len(c.sessions):>8} {c.sources:>7}  {c.first_seen:%Y-%m-%d %H:%M}  "
+            f"{c.last_seen:%Y-%m-%d %H:%M}  {'+'.join(kinds):<24} {','.join(techniques)}",
+            file=out,
+        )
+    if len(shown) < len(found):
+        print(f"({len(found) - len(shown)} more; --limit 0 for all)", file=out)
+    return 0
+
+
 def main(
     argv: list[str] | None = None, out: TextIO | None = None, err: TextIO | None = None
 ) -> int:
@@ -237,6 +268,16 @@ def main(
     downloads.add_argument("paths", nargs="+", type=Path, help="log files or folders")
     downloads.add_argument("--limit", type=int, default=50, help="files to list (0: all)")
 
+    campaigns = commands.add_parser(
+        "campaigns",
+        help="sessions grouped into campaigns by shared keys, files and command shapes",
+        description="Group sessions from many sources into campaigns: sessions that share "
+        "an installed SSH key, a downloaded file, or a non-trivial command shape. Sources "
+        "are counted, never listed.",
+    )
+    campaigns.add_argument("paths", nargs="+", type=Path, help="log files or folders")
+    campaigns.add_argument("--limit", type=int, default=50, help="campaigns to list (0: all)")
+
     args = parser.parse_args(argv)
     if args.command == "sessions":
         return _sessions(args, out, err)
@@ -244,5 +285,7 @@ def main(
         return _show(args, out, err)
     if args.command == "downloads":
         return _downloads(args, out, err)
+    if args.command == "campaigns":
+        return _campaigns(args, out, err)
     parser.print_help(out)
     return 0
