@@ -101,6 +101,65 @@ def _sessions(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     return 0
 
 
+MAX_SHOWN = 50  # logins or commands printed per session; the rest are counted
+
+
+def _show_one(s: Session, out: TextIO) -> None:
+    print(f"session {safe_text(s.id)} on {safe_text(s.sensor) or '?'}", file=out)
+    print(
+        f"  {s.start:%Y-%m-%d %H:%M:%S} UTC, {s.duration:.1f}s, {safe_text(s.protocol or '?')}"
+        + (", partial" if s.partial else ""),
+        file=out,
+    )
+    print(f"  client {safe_text(s.client_version or '?', 80)}, hassh {s.hassh or '?'}", file=out)
+    sections = [
+        (
+            "logins",
+            [
+                f"{a.username} / {a.password} ({'accepted' if a.success else 'failed'})"
+                for a in s.logins
+            ],
+        ),
+        ("commands", [c.input for c in s.commands]),
+        (
+            "downloads",
+            [f"{d.url or '?'} ({'failed' if d.failed else d.shasum})" for d in s.downloads],
+        ),
+    ]
+    for title, items in sections:
+        if not items:
+            continue
+        print(f"  {title}:", file=out)
+        for item in items[:MAX_SHOWN]:
+            print(f"    {safe_text(item, 300)}", file=out)
+        if len(items) > MAX_SHOWN:
+            print(f"    ({len(items) - MAX_SHOWN} more)", file=out)
+    tags = tag_session(s)
+    print("  techniques:" if tags else "  techniques: none", file=out)
+    for tag in tags:
+        print(f"    {tag.technique.id} {tag.technique.name}  {tag.technique.url}", file=out)
+        for ev in tag.evidence:
+            print(f"      {ev.timestamp:%H:%M:%S} {ev.kind}: {safe_text(ev.detail, 200)}", file=out)
+        if tag.total > len(tag.evidence):
+            print(f"      ({tag.total - len(tag.evidence)} more)", file=out)
+
+
+def _show(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    if not log_files(args.paths):
+        print("honeylab: no Cowrie logs (cowrie.json*) found in the given paths", file=err)
+        return 2
+    wanted = args.session.lower()
+    found = [s for s in build_sessions(read_events(args.paths)) if s.id.startswith(wanted)]
+    if not found:
+        print(f"honeylab: no session starting with {safe_text(wanted, 40)}", file=err)
+        return 1
+    for i, s in enumerate(found):
+        if i:
+            print(file=out)
+        _show_one(s, out)
+    return 0
+
+
 def main(
     argv: list[str] | None = None, out: TextIO | None = None, err: TextIO | None = None
 ) -> int:
@@ -121,8 +180,19 @@ def main(
         "--limit", type=int, default=50, help="sessions to list, most recent (0: all)"
     )
 
+    show = commands.add_parser(
+        "show",
+        help="one session in full, with each technique and its evidence",
+        description="Show one session: logins, commands, downloads, and every ATT&CK "
+        "technique with the evidence behind it, so each tag can be checked by hand.",
+    )
+    show.add_argument("session", help="session id, or the start of one")
+    show.add_argument("paths", nargs="+", type=Path, help="log files or folders")
+
     args = parser.parse_args(argv)
     if args.command == "sessions":
         return _sessions(args, out, err)
+    if args.command == "show":
+        return _show(args, out, err)
     parser.print_help(out)
     return 0

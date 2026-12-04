@@ -178,3 +178,31 @@ def test_copied_fixture_folder_works(tmp_path):
     shutil.copy(FIXTURE, tmp_path / "cowrie.json")
     code, out, _ = run("sessions", str(tmp_path))
     assert code == 0 and "sessions 2" in out
+
+
+# --- honeylab show -----------------------------------------------------------------------
+
+
+def test_show_prints_evidence_for_each_technique(logs):
+    code, out, _ = run("show", "a1b2", str(logs))
+    assert code == 0
+    assert "session a1b2c3d4e5f6 on web-prod-02" in out
+    assert "T1098.004 Account Manipulation: SSH Authorized Keys" in out
+    assert "https://attack.mitre.org/techniques/T1098/004/" in out
+    assert 'command: echo "ssh-rsa' in out
+    assert "download: http://198.51.100.20/x86 (5e88" in out
+
+
+def test_show_session_without_techniques(logs):
+    _, out, _ = run("show", "0f0e", str(logs))
+    assert "techniques: none" in out and "admin / admin (failed)" in out
+
+
+def test_show_never_prints_the_source_address(logs):
+    _, out, _ = run("show", "a1b2", str(logs))
+    assert "203.0.113.7" not in out
+
+
+def test_show_unknown_session(logs):
+    code, _, err = run("show", "ffff", str(logs))
+    assert code == 1 and "no session starting with ffff" in err
