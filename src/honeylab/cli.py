@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
@@ -16,6 +17,7 @@ from honeylab.events import safe_text
 from honeylab.html import render
 from honeylab.indicators import file_stats, installed_keys
 from honeylab.origins import TableError, count_by, load_table, table_path
+from honeylab.pull import bucket_from_terraform, sync_command
 from honeylab.reader import ReadStats, log_files, read_events
 from honeylab.redact import defang, find_addresses
 from honeylab.report import build_report, to_dict
@@ -373,6 +375,34 @@ def _report(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     return 0
 
 
+def _pull(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    bucket = args.bucket or bucket_from_terraform()
+    if bucket is None:
+        print(
+            "honeylab: no bucket given and none from `terraform output` (is the stack "
+            "applied, and Terraform installed?). Pass --bucket.",
+            file=err,
+        )
+        return 2
+    try:
+        command = sync_command(bucket, args.dest, args.profile)
+    except ValueError as exc:
+        print(f"honeylab: {exc}", file=err)
+        return 2
+    args.dest.mkdir(parents=True, exist_ok=True)
+    try:
+        result = subprocess.run(command, check=False)
+    except OSError:
+        print("honeylab: the AWS CLI (aws) isn't installed or isn't on PATH", file=err)
+        return 2
+    if result.returncode != 0:
+        print(f"honeylab: aws s3 sync failed (exit {result.returncode})", file=err)
+        return 1
+    files = len(log_files([args.dest / "cowrie"])) if (args.dest / "cowrie").exists() else 0
+    print(f"{args.dest / 'cowrie'} now holds {files} log files", file=out)
+    return 0
+
+
 def main(
     argv: list[str] | None = None, out: TextIO | None = None, err: TextIO | None = None
 ) -> int:
@@ -450,6 +480,18 @@ def main(
     report.add_argument("--title", default="SSH honeypot report")
     report.add_argument("--top", type=_positive, default=20, help="rows per ranked list")
 
+    pull = commands.add_parser(
+        "pull",
+        help="fetch the shipped logs from the bucket (aws s3 sync, never deletes)",
+        description="Copy new Cowrie logs from the log bucket's cowrie/ prefix into a local "
+        "folder with the AWS CLI and your own credentials. Nothing local is deleted.",
+    )
+    pull.add_argument("--bucket", help="log bucket (default: terraform output log_bucket)")
+    pull.add_argument(
+        "--dest", type=Path, default=Path("data"), help="local folder (default: data/)"
+    )
+    pull.add_argument("--profile", help="AWS CLI profile to use")
+
     args = parser.parse_args(argv)
     if args.command == "sessions":
         return _sessions(args, out, err)
@@ -463,5 +505,7 @@ def main(
         return _sources(args, out, err)
     if args.command == "report":
         return _report(args, out, err)
+    if args.command == "pull":
+        return _pull(args, out, err)
     parser.print_help(out)
     return 0
