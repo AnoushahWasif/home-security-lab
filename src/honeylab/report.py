@@ -14,6 +14,7 @@ from datetime import date, datetime
 from honeylab.attack import Tag, tag_sessions
 from honeylab.campaigns import find_campaigns
 from honeylab.indicators import file_stats
+from honeylab.origins import OriginCount, OriginTable, count_by
 from honeylab.redact import defang
 from honeylab.sessions import Session
 
@@ -84,6 +85,9 @@ class Report:
     pairs: list[Ranked] = field(default_factory=list)
     campaigns: list[CampaignRow] = field(default_factory=list)
     files: list[FileRow] = field(default_factory=list)
+    # None when no network table was given: "not looked up", unlike an empty list.
+    networks: list[OriginCount] | None = None
+    countries: list[OriginCount] | None = None
 
 
 def _totals(sessions: list[Session]) -> Totals:
@@ -157,7 +161,9 @@ def _campaigns(sessions: list[Session], tags_of: dict[int, list[Tag]], top: int)
     return rows
 
 
-def build_report(sessions: list[Session], top: int = 20) -> Report:
+def build_report(
+    sessions: list[Session], top: int = 20, table: OriginTable | None = None
+) -> Report:
     logins = [a for s in sessions for a in s.logins]
     all_tags = tag_sessions(sessions)
     tags_of = {id(s): t for s, t in zip(sessions, all_tags, strict=True)}
@@ -172,4 +178,6 @@ def build_report(sessions: list[Session], top: int = 20) -> Report:
         files=[
             FileRow(f.shasum, f.sessions, f.sources, f.hosts) for f in file_stats(sessions)[:top]
         ],
+        networks=count_by(sessions, table, by="asn")[:top] if table else None,
+        countries=count_by(sessions, table, by="country")[:top] if table else None,
     )

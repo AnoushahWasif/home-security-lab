@@ -74,3 +74,15 @@ def test_campaigns_and_files():
     assert c.last_seen - c.first_seen == timedelta(days=1, minutes=1)
     (f,) = report.files
     assert (f.sha256, f.sessions, f.sources, f.hosts) == ("a" * 64, 2, 2, 1)
+
+
+def test_origins_only_with_a_table():
+    from test_origins import table
+
+    sessions = [session(1), session(2), session(3)]  # 198.51.100.0-2: one network, NL
+    assert build_report(sessions).networks is None
+    report = build_report(sessions, table=table())
+    assert [(n.key, n.sessions, n.sources) for n in report.networks] == [
+        ("AS64500 EXAMPLE-HOSTING", 3, 3)
+    ]
+    assert [c.key for c in report.countries] == ["NL"]
