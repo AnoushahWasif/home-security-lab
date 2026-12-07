@@ -48,3 +48,40 @@ def test_empty_report_renders():
 def test_title_is_escaped():
     page = render(build_report([]), title="<b>x</b>")
     assert "<b>x</b>" not in page and "&lt;b&gt;x&lt;/b&gt;" in page
+
+
+def day_sessions():
+    from datetime import timedelta
+
+    from helpers import T0
+
+    out = []
+    for n, (day, protocol) in enumerate([(0, "ssh"), (0, "ssh"), (0, "telnet"), (2, "ssh")]):
+        s = make_session()
+        s.id, s.protocol = f"{n:012x}", protocol
+        s.start = s.end = T0 + timedelta(days=day, minutes=n)
+        out.append(s)
+    return out
+
+
+def test_day_chart_has_a_column_per_day_and_a_table():
+    page = render(build_report(day_sessions()))
+    assert "<h2>Sessions per day</h2>" in page
+    assert page.count("<title>2026-") == 3  # one hover target per day, gap day included
+    assert "<title>2026-12-01: 0 sessions (SSH 0, Telnet 0)</title>" in page
+    assert "<td>2026-11-30</td><td class=num>3</td><td class=num>2</td><td class=num>1</td>" in page
+    assert 'fill="var(--series-1)"' in page and 'fill="var(--series-2)"' in page
+    assert "Unknown protocol" not in page  # third series only when present
+
+
+def test_unknown_protocol_gets_the_third_slot():
+    sessions = day_sessions()
+    sessions[0].protocol = None
+    page = render(build_report(sessions))
+    assert 'fill="var(--series-3)"' in page and "Unknown protocol" in page
+
+
+def test_nice_axis_maximum():
+    from honeylab.html import _nice_max
+
+    assert [_nice_max(v) for v in (0, 1, 3, 7, 12, 99, 101)] == [1, 1, 5, 10, 20, 100, 200]

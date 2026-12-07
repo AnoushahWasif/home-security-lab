@@ -20,21 +20,21 @@ _STYLE = """
   color-scheme: light;
   --surface: #ffffff; --surface-2: #f5f5f5; --border: #e0e0e0;
   --text: #191919; --text-2: #666666; --grid: #ececec;
-  --series-1: #257de0; --series-2: #f47230;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) {
     color-scheme: dark;
     --surface: #191919; --surface-2: #222222; --border: #383838;
     --text: #efefef; --text-2: #9c9c9c; --grid: #2c2c2c;
-    --series-1: #338ced; --series-2: #e76624;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --surface: #191919; --surface-2: #222222; --border: #383838;
   --text: #efefef; --text-2: #9c9c9c; --grid: #2c2c2c;
-  --series-1: #338ced; --series-2: #e76624;
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
 }
 * { box-sizing: border-box; }
 body {
@@ -101,6 +101,7 @@ def render(report: Report, title: str = "SSH honeypot report") -> str:
         f"<h1>{escape(title)}</h1>",
         f'<p class="lede">{_when(report)}</p>',
         f'<div class="tiles">{tiles}</div>',
+        _day_chart(report),
     ]
     return (
         "<!doctype html>\n"
@@ -109,4 +110,109 @@ def render(report: Report, title: str = "SSH honeypot report") -> str:
         '<meta name="referrer" content="no-referrer">'
         f"<title>{escape(title)}</title><style>{_STYLE}</style></head>"
         f"<body><main>{''.join(sections)}</main></body></html>\n"
+    )
+
+
+# --- sessions per day --------------------------------------------------------------------
+
+_W, _H = 900, 260
+_LEFT, _RIGHT, _TOP, _BOTTOM = 48, 64, 12, 28
+
+
+def _nice_max(value: int) -> int:
+    """A round axis maximum at or above value: 1, 2, 5 times a power of ten."""
+    if value <= 0:
+        return 1
+    step = 1
+    while True:
+        for m in (1, 2, 5):
+            if m * step >= value:
+                return m * step
+        step *= 10
+
+
+def _bar_path(x: float, y: float, w: float, h: float, round_top: bool) -> str:
+    """A bar from the baseline up; only its data end (the top) is rounded, 4px max."""
+    r = min(4.0, w / 2, h) if round_top else 0.0
+    return (
+        f"M{x:.1f},{y + h:.1f} V{y + r:.1f} Q{x:.1f},{y:.1f} {x + r:.1f},{y:.1f} "
+        f"H{x + w - r:.1f} Q{x + w:.1f},{y:.1f} {x + w:.1f},{y + r:.1f} V{y + h:.1f} Z"
+    )
+
+
+def _day_chart(report: Report) -> str:
+    days = report.days
+    if not days:
+        return ""
+    other = [d.sessions - d.ssh - d.telnet for d in days]
+    series = [
+        ("SSH", "--series-1", [d.ssh for d in days]),
+        ("Telnet", "--series-2", [d.telnet for d in days]),
+    ]
+    if any(other):
+        series.append(("Unknown protocol", "--series-3", other))
+    top = _nice_max(max(d.sessions for d in days))
+    plot_w, plot_h = _W - _LEFT - _RIGHT, _H - _TOP - _BOTTOM
+    band = plot_w / len(days)
+    bar_w = max(2.0, min(28.0, band * 0.6))
+    scale = plot_h / top
+    parts = []
+    for i in range(5):  # recessive grid and y labels
+        value = top * i / 4
+        y = _TOP + plot_h - value * scale
+        parts.append(
+            f'<line x1="{_LEFT}" x2="{_W - _RIGHT}" y1="{y:.1f}" y2="{y:.1f}" stroke="var(--grid)"/>'
+        )
+        parts.append(f'<text x="{_LEFT - 8}" y="{y + 4:.1f}" text-anchor="end">{value:g}</text>')
+    every = max(1, -(-len(days) // 10))  # at most ~10 date labels, so they never collide
+    for i, day in enumerate(days):
+        x = _LEFT + band * i + (band - bar_w) / 2
+        base = _TOP + plot_h
+        stacked = [(name, var, values[i]) for name, var, values in series if values[i]]
+        for j, (_name, var, value) in enumerate(stacked):
+            h = value * scale
+            gap = 2.0 if j < len(stacked) - 1 and h > 3 else 0.0  # 2px surface gap between segments
+            parts.append(
+                f'<path d="{_bar_path(x, base - h, bar_w, h - gap, j == len(stacked) - 1)}" fill="var({var})"/>'
+            )
+            base -= h
+        if i % every == 0 or i == len(days) - 1:
+            parts.append(
+                f'<text x="{x + bar_w / 2:.1f}" y="{_H - 8}" text-anchor="middle">{day.day:%m-%d}</text>'
+            )
+        detail = ", ".join(f"{name} {values[i]}" for name, _, values in series)
+        parts.append(  # hit target: the whole column, bigger than the bar
+            f'<rect x="{_LEFT + band * i:.1f}" y="{_TOP}" width="{band:.1f}" height="{plot_h}" fill="transparent">'
+            f"<title>{day.day:%Y-%m-%d}: {day.sessions} sessions ({detail})</title></rect>"
+        )
+    # Direct labels beside the last column's segments, where they're tall enough to read.
+    last, base = len(days) - 1, _TOP + plot_h
+    x_label = _LEFT + band * last + (band + bar_w) / 2 + 6
+    for name, _, values in series:
+        h = values[last] * scale
+        if h >= 14:
+            parts.append(
+                f'<text class="label" x="{x_label:.1f}" y="{base - h / 2 + 4:.1f}">{name}</text>'
+            )
+        base -= h
+    legend = " ".join(
+        f'<span style="display:inline-flex;align-items:center;gap:6px;margin-right:14px">'
+        f'<span style="width:10px;height:10px;border-radius:2px;background:var({var})"></span>{name}</span>'
+        for name, var, _ in series
+    )
+    rows = "".join(
+        f"<tr><td>{d.day:%Y-%m-%d}</td><td class=num>{d.sessions}</td><td class=num>{d.ssh}</td>"
+        f"<td class=num>{d.telnet}</td><td class=num>{d.login_attempts}</td><td class=num>{d.logged_in}</td></tr>"
+        for d in days
+    )
+    return (
+        "<h2>Sessions per day</h2>"
+        '<p class="note">Each connection to the honeypot, by UTC day. Days with none are shown as gaps.</p>'
+        f'<div class="note">{legend}</div>'
+        f'<svg viewBox="0 0 {_W} {_H}" width="100%" role="img" '
+        f'aria-label="Sessions per day, {len(days)} days">{"".join(parts)}</svg>'
+        "<details><summary>Table</summary><div class=scroll><table>"
+        "<tr><th>Day</th><th class=num>Sessions</th><th class=num>SSH</th><th class=num>Telnet</th>"
+        "<th class=num>Login attempts</th><th class=num>Logged in</th></tr>"
+        f"{rows}</table></div></details>"
     )
