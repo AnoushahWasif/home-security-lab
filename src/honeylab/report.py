@@ -181,3 +181,18 @@ def build_report(
         networks=count_by(sessions, table, by="asn")[:top] if table else None,
         countries=count_by(sessions, table, by="country")[:top] if table else None,
     )
+
+
+def to_dict(report: Report) -> dict:
+    """The report as JSON-ready data: dates as ISO strings, rows as objects."""
+
+    def plain(value):
+        if isinstance(value, datetime | date):
+            return value.isoformat()
+        if isinstance(value, list | tuple):
+            return [plain(v) for v in value]
+        if hasattr(value, "__dataclass_fields__"):
+            return {k: plain(getattr(value, k)) for k in value.__dataclass_fields__}
+        return value
+
+    return plain(report)

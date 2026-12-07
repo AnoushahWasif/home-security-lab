@@ -86,3 +86,22 @@ def test_origins_only_with_a_table():
         ("AS64500 EXAMPLE-HOSTING", 3, 3)
     ]
     assert [c.key for c in report.countries] == ["NL"]
+
+
+def test_report_data_passes_the_address_guard(tmp_path):
+    import json
+
+    from test_no_addresses import SOURCES, events
+    from test_origins import table
+
+    from honeylab.events import parse_lines
+    from honeylab.redact import find_addresses
+    from honeylab.report import to_dict
+    from honeylab.sessions import build_sessions
+
+    raw = [json.dumps(e) for n, src in enumerate(SOURCES) for e in events(f"{n + 1:012x}", src, n)]
+    assert len(find_addresses("\n".join(raw))) > 30
+    report = build_report(build_sessions(parse_lines(raw)), table=table())
+    text = json.dumps(to_dict(report))
+    assert find_addresses(text) == []
+    assert json.loads(text)["totals"]["sessions"] == 4
