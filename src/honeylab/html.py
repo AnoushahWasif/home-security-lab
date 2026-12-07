@@ -111,6 +111,8 @@ def render(report: Report, title: str = "SSH honeypot report") -> str:
         _day_chart(report),
         _technique_bars(report),
         _credentials(report),
+        _campaigns(report),
+        _files(report),
     ]
     return (
         "<!doctype html>\n"
@@ -273,4 +275,44 @@ def _credentials(report: Report) -> str:
         f"{_ranked_table('Password', report.passwords)}"
         f"{_ranked_table('Username / password', report.pairs)}"
         "</div>"
+    )
+
+
+def _campaigns(report: Report) -> str:
+    if not report.campaigns:
+        return (
+            "<h2>Campaigns</h2><p class=note>No two sessions shared an installed key, "
+            "a downloaded file or a command shape.</p>"
+        )
+    rows = "".join(
+        f"<tr><td><code>{escape(c.id)}</code></td><td class=num>{c.sessions:,}</td>"
+        f"<td class=num>{c.sources:,}</td><td>{c.first_seen:%Y-%m-%d}</td><td>{c.last_seen:%Y-%m-%d}</td>"
+        f"<td>{escape(' + '.join(c.linked_by))}</td><td>{escape(', '.join(c.techniques))}</td></tr>"
+        for c in report.campaigns
+    )
+    return (
+        "<h2>Campaigns</h2>"
+        '<p class="note">Sessions from many sources linked by a shared installed SSH key, '
+        "downloaded file or command shape. Sources are counted, never listed.</p>"
+        "<div class=scroll><table><tr><th>Campaign</th><th class=num>Sessions</th>"
+        "<th class=num>Sources</th><th>First</th><th>Last</th><th>Linked by</th>"
+        f"<th>Techniques</th></tr>{rows}</table></div>"
+    )
+
+
+def _files(report: Report) -> str:
+    if not report.files:
+        return ""
+    rows = "".join(
+        f"<tr><td><code>{escape(f.sha256)}</code></td><td class=num>{f.sessions:,}</td>"
+        f"<td class=num>{f.sources:,}</td><td class=num>{f.hosts:,}</td></tr>"
+        for f in report.files
+    )
+    return (
+        "<h2>Files fetched</h2>"
+        '<p class="note">SHA-256 of each file attackers downloaded. The files themselves were '
+        "deleted on the honeypot within the hour; the hashes can be looked up on public malware "
+        "services.</p>"
+        "<div class=scroll><table><tr><th>SHA-256</th><th class=num>Sessions</th>"
+        f"<th class=num>Sources</th><th class=num>Hosts</th></tr>{rows}</table></div>"
     )
