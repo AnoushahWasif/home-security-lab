@@ -1,4 +1,4 @@
-.PHONY: install lint format test
+.PHONY: install lint format test sample
 
 install:
 	uv sync
@@ -13,3 +13,7 @@ format:
 
 test:
 	uv run pytest
+
+# Rebuild the committed sample report from synthetic data (documentation addresses only).
+sample:
+	uv run python -c "from honeylab.sample import write_sample; write_sample()"
