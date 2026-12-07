@@ -110,6 +110,7 @@ def render(report: Report, title: str = "SSH honeypot report") -> str:
         f'<div class="tiles">{tiles}</div>',
         _day_chart(report),
         _technique_bars(report),
+        _credentials(report),
     ]
     return (
         "<!doctype html>\n"
@@ -246,4 +247,30 @@ def _technique_bars(report: Report) -> str:
         '<p class="note">Sessions that showed each technique, by rule. Every tag has evidence; '
         "<code>honeylab show</code> prints it for any session.</p>"
         f'<div class="bars" role="list">{items}</div>'
+    )
+
+
+# --- tables ------------------------------------------------------------------------------
+
+
+def _ranked_table(title: str, rows) -> str:
+    body = "".join(
+        f"<tr><td><code>{_attacker(r.label, 60)}</code></td><td class=num>{r.count:,}</td></tr>"
+        for r in rows
+    )
+    return f"<div><table><tr><th>{title}</th><th class=num>Tries</th></tr>{body}</table></div>"
+
+
+def _credentials(report: Report) -> str:
+    if not report.pairs:
+        return ""
+    return (
+        "<h2>What they tried</h2>"
+        '<p class="note">Most tried usernames, passwords and pairs, by login attempts. '
+        "Shown as typed, with control characters escaped.</p>"
+        '<div class="tiles" style="align-items:start">'
+        f"{_ranked_table('Username', report.usernames)}"
+        f"{_ranked_table('Password', report.passwords)}"
+        f"{_ranked_table('Username / password', report.pairs)}"
+        "</div>"
     )

@@ -104,3 +104,13 @@ def test_technique_bars():
 
 def test_no_techniques_message():
     assert "No technique was seen." in render(build_report([make_session()]))
+
+
+def test_credentials_tables_escape_attacker_text():
+    hostile = [("<script>alert(1)</script>", "pw\x1b[2J", False), ("root", "123456", False)]
+    page = render(build_report([make_session(logins=hostile)]))
+    assert "<h2>What they tried</h2>" in page
+    assert "<script>" not in page and "&lt;script&gt;alert(1)&lt;/script&gt;" in page
+    assert "\x1b" not in page  # no raw escape byte reaches the page
+    assert "pw" + "\\" + "x1b[2J" in page  # it's shown as the four characters \x1b
+    assert "<code>root / 123456</code></td><td class=num>1</td>" in page
