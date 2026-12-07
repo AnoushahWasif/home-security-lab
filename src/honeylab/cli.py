@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections import Counter
 from pathlib import Path
@@ -12,10 +13,12 @@ from honeylab import __version__
 from honeylab.attack import Tag, tag_sessions
 from honeylab.campaigns import Campaign, find_campaigns
 from honeylab.events import safe_text
+from honeylab.html import render
 from honeylab.indicators import file_stats, installed_keys
 from honeylab.origins import TableError, count_by, load_table, table_path
 from honeylab.reader import ReadStats, log_files, read_events
-from honeylab.redact import defang
+from honeylab.redact import defang, find_addresses
+from honeylab.report import build_report, to_dict
 from honeylab.sessions import Session, build_sessions
 from honeylab.shapes import session_shape
 
@@ -317,6 +320,59 @@ def _sources(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     return 0
 
 
+def _positive(text: str) -> int:
+    """argparse type: a whole number of at least 1 (a slice by 0 or -3 would be wrong)."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("must be a whole number") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return value
+
+
+def _write_atomically(path: Path, text: str) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
+def _report(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    if not _logs_found(args.paths, err):
+        return 2
+    table = None
+    path = table_path(args.table)
+    if path is not None:
+        try:
+            table = load_table(path)
+        except TableError as exc:
+            print(f"honeylab: {exc}", file=err)
+            return 2
+    report = build_report(build_sessions(read_events(args.paths)), top=args.top, table=table)
+    page = render(report, title=args.title)
+    data = json.dumps(to_dict(report), indent=2)
+    # The privacy promise, enforced: nothing is written if a live address got through.
+    for name, text in (("index.html", page), ("report.json", data)):
+        leaks = find_addresses(text)
+        if leaks:
+            print(
+                f"honeylab: refusing to write the report: {len(leaks)} address(es) in {name}. "
+                "This is a bug; please report it (without the addresses).",
+                file=err,
+            )
+            return 3
+    args.out.mkdir(parents=True, exist_ok=True)
+    _write_atomically(args.out / "index.html", page)
+    _write_atomically(args.out / "report.json", data)
+    origins = "with networks and countries" if table else "without networks (no table)"
+    print(
+        f"wrote {args.out / 'index.html'} and report.json: {report.totals.sessions} sessions, "
+        f"{origins}",
+        file=out,
+    )
+    return 0
+
+
 def main(
     argv: list[str] | None = None, out: TextIO | None = None, err: TextIO | None = None
 ) -> int:
@@ -381,6 +437,19 @@ def main(
     )
     sources.add_argument("--limit", type=int, default=30, help="rows to list (0: all)")
 
+    report = commands.add_parser(
+        "report",
+        help="write the publishable report: one HTML page and its data as JSON",
+        description="Write report/index.html (self-contained, no scripts) and report.json "
+        "with aggregate counts only. Refuses to write anything if a live IP address would "
+        "be in either file.",
+    )
+    report.add_argument("paths", nargs="+", type=Path, help="log files or folders")
+    report.add_argument("-o", "--out", type=Path, default=Path("report"), help="output folder")
+    report.add_argument("--table", type=Path, help="ip2asn table for networks and countries")
+    report.add_argument("--title", default="SSH honeypot report")
+    report.add_argument("--top", type=_positive, default=20, help="rows per ranked list")
+
     args = parser.parse_args(argv)
     if args.command == "sessions":
         return _sessions(args, out, err)
@@ -392,5 +461,7 @@ def main(
         return _campaigns(args, out, err)
     if args.command == "sources":
         return _sources(args, out, err)
+    if args.command == "report":
+        return _report(args, out, err)
     parser.print_help(out)
     return 0
