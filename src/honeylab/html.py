@@ -60,6 +60,13 @@ summary { color: var(--text-2); cursor: pointer; font-size: 13px; }
 a { color: var(--series-1); }
 svg text { fill: var(--text-2); font-size: 12px; }
 svg .label { fill: var(--text); }
+.bars { display: grid; gap: 6px; }
+.bar-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 92px; gap: 10px; align-items: center; }
+.bar-label { font-size: 14px; }
+.bar-track { height: 12px; }
+.bar { height: 100%; background: var(--series-1); border-radius: 0 4px 4px 0; }
+.bar-value { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) { .bar-row { grid-template-columns: 1fr 72px; } .bar-track { grid-column: 1 / -1; order: 3; } }
 """
 
 
@@ -102,6 +109,7 @@ def render(report: Report, title: str = "SSH honeypot report") -> str:
         f'<p class="lede">{_when(report)}</p>',
         f'<div class="tiles">{tiles}</div>',
         _day_chart(report),
+        _technique_bars(report),
     ]
     return (
         "<!doctype html>\n"
@@ -215,4 +223,27 @@ def _day_chart(report: Report) -> str:
         "<tr><th>Day</th><th class=num>Sessions</th><th class=num>SSH</th><th class=num>Telnet</th>"
         "<th class=num>Login attempts</th><th class=num>Logged in</th></tr>"
         f"{rows}</table></div></details>"
+    )
+
+
+# --- techniques --------------------------------------------------------------------------
+
+
+def _technique_bars(report: Report) -> str:
+    rows = report.techniques
+    if not rows:
+        return "<h2>ATT&amp;CK techniques</h2><p class=note>No technique was seen.</p>"
+    top = max(r.sessions for r in rows)
+    items = "".join(
+        f'<div class="bar-row" title="{escape(r.id)} {escape(r.name)}: {r.sessions} sessions ({r.share:.0%})">'
+        f'<div class="bar-label"><a href="{escape(r.url)}">{escape(r.id)}</a> {escape(r.name)}</div>'
+        f'<div class="bar-track"><div class="bar" style="width:{max(r.sessions / top * 100, 0.5):.1f}%"></div></div>'
+        f'<div class="bar-value">{r.sessions:,} <span class="note">({r.share:.0%})</span></div></div>'
+        for r in rows
+    )
+    return (
+        "<h2>ATT&amp;CK techniques</h2>"
+        '<p class="note">Sessions that showed each technique, by rule. Every tag has evidence; '
+        "<code>honeylab show</code> prints it for any session.</p>"
+        f'<div class="bars" role="list">{items}</div>'
     )
