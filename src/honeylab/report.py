@@ -7,10 +7,12 @@ data passes the same address guard as the rendered page.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from honeylab.attack import tag_sessions
+from honeylab.redact import defang
 from honeylab.sessions import Session
 
 
@@ -45,11 +47,20 @@ class TechniqueRow:
     share: float  # of all sessions, 0..1
 
 
+@dataclass(frozen=True, slots=True)
+class Ranked:
+    label: str  # defanged attacker text; still needs escaping and safe_text to show
+    count: int
+
+
 @dataclass
 class Report:
     totals: Totals
     days: list[DayCount] = field(default_factory=list)
     techniques: list[TechniqueRow] = field(default_factory=list)
+    usernames: list[Ranked] = field(default_factory=list)
+    passwords: list[Ranked] = field(default_factory=list)
+    pairs: list[Ranked] = field(default_factory=list)
 
 
 def _totals(sessions: list[Session]) -> Totals:
@@ -104,5 +115,18 @@ def _techniques(sessions: list[Session]) -> list[TechniqueRow]:
     return sorted(rows, key=lambda r: (-r.sessions, r.id))
 
 
-def build_report(sessions: list[Session]) -> Report:
-    return Report(_totals(sessions), _days(sessions), _techniques(sessions))
+def _ranked(counter: Counter, top: int) -> list[Ranked]:
+    ordered = sorted(counter.items(), key=lambda kv: (-kv[1], kv[0]))[:top]
+    return [Ranked(defang(label), n) for label, n in ordered]
+
+
+def build_report(sessions: list[Session], top: int = 20) -> Report:
+    logins = [a for s in sessions for a in s.logins]
+    return Report(
+        _totals(sessions),
+        _days(sessions),
+        _techniques(sessions),
+        usernames=_ranked(Counter(a.username for a in logins), top),
+        passwords=_ranked(Counter(a.password for a in logins), top),
+        pairs=_ranked(Counter(f"{a.username} / {a.password}" for a in logins), top),
+    )

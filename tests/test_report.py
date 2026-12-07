@@ -47,3 +47,15 @@ def test_techniques_ranked_by_sessions():
     rows = build_report(sessions).techniques
     assert [(r.id, r.sessions) for r in rows] == [("T1078", 2), ("T1082", 2), ("T1105", 1)]
     assert rows[0].share == 0.5 and rows[0].url.endswith("/T1078/")
+
+
+def test_credentials_ranked_by_attempts_and_defanged():
+    sessions = [
+        session(1, logins=[("root", "123456", False), ("root", "admin", False)]),
+        session(2, logins=[("root", "123456", False), ("admin", "203.0.113.9", False)]),
+    ]
+    report = build_report(sessions, top=2)
+    assert [(r.label, r.count) for r in report.usernames] == [("root", 3), ("admin", 1)]
+    assert [(r.label, r.count) for r in report.passwords] == [("123456", 2), ("203.0.113[.]9", 1)]
+    assert report.pairs[0] == type(report.pairs[0])("root / 123456", 2)
+    assert len(report.pairs) == 2  # capped at top
