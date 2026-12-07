@@ -21,6 +21,8 @@ infra/.terraform/
 *.tfstate
 *.tfstate.*
 *.tfplan
+# Holds the alert email address.
+*.tfvars
 
 # Local env
 .env

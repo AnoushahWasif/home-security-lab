@@ -53,6 +53,10 @@ See [docs/sample-report.html](docs/sample-report.html), built from synthetic log
 
 No command prints an attacker's address. URLs and addresses inside commands are defanged (`hxxp://198.51.100[.]20/x86`), and a test runs every command over logs full of addresses and fails if a live one reaches the output.
 
+## Deploying
+
+See [docs/DEPLOY.md](docs/DEPLOY.md): permissions, apply, checks, and destroy, with costs (about $10.50 a month while running).
+
 ## Architecture
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
