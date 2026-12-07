@@ -35,3 +35,15 @@ def test_days_include_quiet_days_as_zero():
     days = build_report(sessions).days
     assert [d.day for d in days] == [date(2026, 11, 30), date(2026, 12, 1), date(2026, 12, 2)]
     assert [(d.sessions, d.ssh, d.telnet) for d in days] == [(2, 1, 1), (0, 0, 0), (1, 1, 0)]
+
+
+def test_techniques_ranked_by_sessions():
+    sessions = [
+        session(1, logins=[("root", "root", True)], commands=["uname -a"]),
+        session(2, logins=[("root", "root", True)], commands=["uname -a; wget http://x/a"]),
+        session(3),
+        session(4),
+    ]
+    rows = build_report(sessions).techniques
+    assert [(r.id, r.sessions) for r in rows] == [("T1078", 2), ("T1082", 2), ("T1105", 1)]
+    assert rows[0].share == 0.5 and rows[0].url.endswith("/T1078/")

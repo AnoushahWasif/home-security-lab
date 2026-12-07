@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
+from honeylab.attack import tag_sessions
 from honeylab.sessions import Session
 
 
@@ -35,10 +36,20 @@ class Totals:
     last_seen: datetime | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class TechniqueRow:
+    id: str
+    name: str
+    url: str
+    sessions: int
+    share: float  # of all sessions, 0..1
+
+
 @dataclass
 class Report:
     totals: Totals
     days: list[DayCount] = field(default_factory=list)
+    techniques: list[TechniqueRow] = field(default_factory=list)
 
 
 def _totals(sessions: list[Session]) -> Totals:
@@ -82,5 +93,16 @@ def _days(sessions: list[Session]) -> list[DayCount]:
     return rows
 
 
+def _techniques(sessions: list[Session]) -> list[TechniqueRow]:
+    """Each technique with the number of sessions that showed it, most common first."""
+    counts: dict[str, list] = {}
+    for tags in tag_sessions(sessions):
+        for tag in tags:
+            entry = counts.setdefault(tag.technique.id, [tag.technique, 0])
+            entry[1] += 1
+    rows = [TechniqueRow(t.id, t.name, t.url, n, n / len(sessions)) for t, n in counts.values()]
+    return sorted(rows, key=lambda r: (-r.sessions, r.id))
+
+
 def build_report(sessions: list[Session]) -> Report:
-    return Report(_totals(sessions), _days(sessions))
+    return Report(_totals(sessions), _days(sessions), _techniques(sessions))
