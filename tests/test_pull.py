@@ -64,3 +64,67 @@ def test_bucket_from_terraform(monkeypatch, run, expected):
 
     monkeypatch.setattr(subprocess, "run", run)
     assert bucket_from_terraform() == expected
+
+
+# --- honeylab pull -----------------------------------------------------------------------
+
+
+def run_cli(*argv):
+    import io
+
+    from honeylab import cli
+
+    out, err = io.StringIO(), io.StringIO()
+    return cli.main(list(argv), out, err), out.getvalue(), err.getvalue()
+
+
+def test_pull_runs_sync_and_counts_files(tmp_path, monkeypatch):
+    import subprocess
+
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(args)
+        (tmp_path / "cowrie" / "daily").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "cowrie" / "daily" / "cowrie.json.2026-12-01.gz").write_bytes(b"")
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    code, out, _ = run_cli("pull", "--bucket", "honeylab-logs-x", "--dest", str(tmp_path))
+    assert code == 0 and "now holds 1 log files" in out
+    assert calls[0][:4] == ["aws", "s3", "sync", "s3://honeylab-logs-x/cowrie/"]
+
+
+def test_pull_without_a_bucket(monkeypatch):
+    import honeylab.cli
+
+    monkeypatch.setattr(honeylab.cli, "bucket_from_terraform", lambda: None)
+    code, _, err = run_cli("pull")
+    assert code == 2 and "Pass --bucket" in err
+
+
+def test_pull_rejects_a_bad_bucket_before_running_anything(monkeypatch):
+    import subprocess
+
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("must not run"))
+    code, _, err = run_cli("pull", "--bucket", "x; rm -rf ~")
+    assert code == 2 and "not a valid S3 bucket name" in err
+
+
+def test_pull_reports_a_failed_sync(tmp_path, monkeypatch):
+    import subprocess
+
+    monkeypatch.setattr(subprocess, "run", lambda args, **k: subprocess.CompletedProcess(args, 255))
+    code, _, err = run_cli("pull", "--bucket", "honeylab-logs-x", "--dest", str(tmp_path))
+    assert code == 1 and "exit 255" in err
+
+
+def test_pull_without_the_aws_cli(tmp_path, monkeypatch):
+    import subprocess
+
+    def missing(*a, **k):
+        raise FileNotFoundError
+
+    monkeypatch.setattr(subprocess, "run", missing)
+    code, _, err = run_cli("pull", "--bucket", "honeylab-logs-x", "--dest", str(tmp_path))
+    assert code == 2 and "AWS CLI" in err
