@@ -8,6 +8,7 @@ and nothing local is ever deleted, so a tampered bucket can't wipe what you alre
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 # S3 bucket naming rules: 3-63 characters, lower-case letters, digits, dots and hyphens.
@@ -28,3 +29,17 @@ def sync_command(bucket: str, dest: Path, profile: str | None = None) -> list[st
     if profile:
         command += ["--profile", profile]
     return command
+
+
+def bucket_from_terraform(infra: Path = Path("infra")) -> str | None:
+    """The log bucket's name from `terraform output`, or None if Terraform isn't
+    installed, the stack isn't applied, or the output isn't a bucket name."""
+    try:
+        result = subprocess.run(
+            ["terraform", f"-chdir={infra}", "output", "-raw", "log_bucket"],
+            capture_output=True, text=True, timeout=60, check=False,
+        )  # fmt: skip
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    name = result.stdout.strip()
+    return name if result.returncode == 0 and _BUCKET.fullmatch(name) else None

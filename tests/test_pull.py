@@ -35,3 +35,32 @@ def test_bad_bucket_names(bucket):
 def test_bad_profile(profile):
     with pytest.raises(ValueError):
         sync_command("honeylab-logs-x", Path("d"), profile)
+
+
+def fake_run(returncode=0, stdout="", raises=None):
+    import subprocess
+
+    def run(args, **kwargs):
+        if raises:
+            raise raises
+        return subprocess.CompletedProcess(args, returncode, stdout, "")
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ("run", "expected"),
+    [
+        (fake_run(stdout="honeylab-logs-2026abc\n"), "honeylab-logs-2026abc"),
+        (fake_run(returncode=1, stdout=""), None),  # not applied
+        (fake_run(stdout="Warning: No outputs found\n"), None),
+        (fake_run(raises=FileNotFoundError()), None),  # terraform not installed
+    ],
+)
+def test_bucket_from_terraform(monkeypatch, run, expected):
+    import subprocess
+
+    from honeylab.pull import bucket_from_terraform
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert bucket_from_terraform() == expected
