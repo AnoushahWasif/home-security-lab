@@ -1,0 +1,37 @@
+from datetime import date, timedelta
+
+from helpers import T0, make_session
+
+from honeylab.report import build_report
+
+
+def session(n: int, days: int = 0, protocol: str = "ssh", logins=(), commands=()):
+    s = make_session(list(commands), logins=list(logins))
+    s.id, s.src_ip, s.protocol = f"{n:012x}", f"198.51.100.{n % 3}", protocol
+    s.start = s.end = T0 + timedelta(days=days, minutes=n)
+    return s
+
+
+def test_empty_report():
+    report = build_report([])
+    assert report.totals.sessions == 0 and report.totals.first_seen is None
+    assert report.days == []
+
+
+def test_totals():
+    sessions = [
+        session(1, logins=[("root", "a", False), ("root", "root", True)], commands=["uname"]),
+        session(2, protocol="telnet", logins=[("admin", "admin", False)]),
+        session(3, days=2),
+    ]
+    t = build_report(sessions).totals
+    assert (t.sessions, t.sources, t.login_attempts, t.logged_in, t.commands) == (3, 3, 3, 1, 1)
+    assert t.first_seen == T0 + timedelta(minutes=1)
+    assert t.last_seen == T0 + timedelta(days=2, minutes=3)
+
+
+def test_days_include_quiet_days_as_zero():
+    sessions = [session(1), session(2, protocol="telnet"), session(3, days=2)]
+    days = build_report(sessions).days
+    assert [d.day for d in days] == [date(2026, 11, 30), date(2026, 12, 1), date(2026, 12, 2)]
+    assert [(d.sessions, d.ssh, d.telnet) for d in days] == [(2, 1, 1), (0, 0, 0), (1, 1, 0)]
