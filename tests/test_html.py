@@ -143,3 +143,23 @@ def test_origins_only_when_looked_up():
     page = render(build_report([s], table=table()))
     assert "<td>AS64502 EXAMPLE-CLOUD</td><td class=num>1</td>" in page
     assert "<td>CN</td>" in page and "203.0.113.7" not in page
+
+
+def test_whole_page_passes_the_guard_with_hostile_logs():
+    import json
+
+    from test_no_addresses import SOURCES, events
+    from test_origins import table
+
+    from honeylab.events import parse_lines
+    from honeylab.redact import find_addresses
+    from honeylab.sessions import build_sessions
+
+    raw = [json.dumps(e) for n, src in enumerate(SOURCES) for e in events(f"{n + 1:012x}", src, n)]
+    hostile = json.loads(raw[2])
+    hostile["username"] = '"><svg onload=alert(1)><script>x()</script>'
+    raw[2] = json.dumps(hostile)
+    page = render(build_report(build_sessions(parse_lines(raw)), table=table()))
+    assert find_addresses(page) == []
+    assert "script" not in {t for t, _ in parse(page)}
+    assert "onload" not in {a for _, attrs in parse(page) for a in attrs}
