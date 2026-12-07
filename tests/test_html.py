@@ -132,3 +132,14 @@ def test_campaigns_and_files_tables():
 
 def test_no_campaigns_message():
     assert "No two sessions shared" in render(build_report([make_session()]))
+
+
+def test_origins_only_when_looked_up():
+    from test_origins import table
+
+    s = make_session()
+    s.src_ip = "203.0.113.7"
+    assert "Where it came from" not in render(build_report([s]))
+    page = render(build_report([s], table=table()))
+    assert "<td>AS64502 EXAMPLE-CLOUD</td><td class=num>1</td>" in page
+    assert "<td>CN</td>" in page and "203.0.113.7" not in page

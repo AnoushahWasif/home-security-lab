@@ -113,6 +113,7 @@ def render(report: Report, title: str = "SSH honeypot report") -> str:
         _credentials(report),
         _campaigns(report),
         _files(report),
+        _origins(report),
     ]
     return (
         "<!doctype html>\n"
@@ -315,4 +316,30 @@ def _files(report: Report) -> str:
         "services.</p>"
         "<div class=scroll><table><tr><th>SHA-256</th><th class=num>Sessions</th>"
         f"<th class=num>Sources</th><th class=num>Hosts</th></tr>{rows}</table></div>"
+    )
+
+
+def _origin_table(title: str, rows) -> str:
+    body = "".join(
+        f"<tr><td>{_attacker(r.key, 60)}</td><td class=num>{r.sessions:,}</td>"
+        f"<td class=num>{r.sources:,}</td><td class=num>{r.login_attempts:,}</td></tr>"
+        for r in rows
+    )
+    return (
+        f"<div class=scroll><table><tr><th>{title}</th><th class=num>Sessions</th>"
+        f"<th class=num>Sources</th><th class=num>Logins</th></tr>{body}</table></div>"
+    )
+
+
+def _origins(report: Report) -> str:
+    if report.networks is None or report.countries is None:
+        return ""
+    return (
+        "<h2>Where it came from</h2>"
+        '<p class="note">Networks and countries of the source addresses, looked up offline '
+        "(iptoasn.com). Many are hacked machines whose owners did nothing wrong, so addresses "
+        "are never shown.</p>"
+        '<div class="tiles" style="align-items:start">'
+        f"{_origin_table('Network', report.networks)}{_origin_table('Country', report.countries)}"
+        "</div>"
     )
