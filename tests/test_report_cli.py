@@ -47,3 +47,13 @@ def test_report_refuses_to_write_a_leak(tmp_path, monkeypatch):
     assert code == 3 and "refusing to write the report: 1 address(es) in index.html" in err
     assert "203.0.113.7" not in err + out
     assert not (tmp_path / "site").exists()
+
+
+def test_top_must_be_positive(tmp_path, capsys):
+    import pytest
+
+    for bad in ("0", "-3", "x"):
+        with pytest.raises(SystemExit) as exc:
+            cli.main(["report", str(FIXTURE), "-o", str(tmp_path / "site"), "--top", bad])
+        assert exc.value.code == 2
+    assert not (tmp_path / "site").exists()

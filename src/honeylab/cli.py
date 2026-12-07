@@ -320,6 +320,17 @@ def _sources(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     return 0
 
 
+def _positive(text: str) -> int:
+    """argparse type: a whole number of at least 1 (a slice by 0 or -3 would be wrong)."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("must be a whole number") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return value
+
+
 def _write_atomically(path: Path, text: str) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
@@ -437,7 +448,7 @@ def main(
     report.add_argument("-o", "--out", type=Path, default=Path("report"), help="output folder")
     report.add_argument("--table", type=Path, help="ip2asn table for networks and countries")
     report.add_argument("--title", default="SSH honeypot report")
-    report.add_argument("--top", type=int, default=20, help="rows per ranked list")
+    report.add_argument("--top", type=_positive, default=20, help="rows per ranked list")
 
     args = parser.parse_args(argv)
     if args.command == "sessions":
