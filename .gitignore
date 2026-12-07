@@ -13,6 +13,8 @@ dist/
 # Honeypot logs hold attacker IPs and whatever they typed: never committed.
 # Only redacted fixtures under tests/fixtures/ and aggregate reports go in git.
 data/
+# Reports from real data are published on purpose (day 9), not committed by accident.
+report/
 
 # Terraform
 infra/.terraform/

@@ -31,7 +31,7 @@ flowchart LR
 | Shipper | A systemd timer that runs hourly: each closed daily log goes to S3 once, and today's growing log is re-sent | Same instance, instance role that can only `PutObject` under one prefix |
 | Log bucket | Raw logs and download hashes. Private, versioned, encrypted (SSE-S3), deleted after 90 days | S3 |
 | Pipeline | Python package `honeylab`: parse events, rebuild sessions, tag ATT&CK techniques, hash and classify downloads, group campaigns, enrich with ASN and country, redact, summarise | My laptop (no cloud compute) |
-| Report | Static HTML of aggregate charts and tables, safe to publish | `report/`, can go on GitHub Pages |
+| Report | One self-contained HTML page (no scripts, no external requests) of aggregate charts and tables, plus the same counts as JSON; written only if it passes the address guard | `report/`, can go on GitHub Pages |
 | Summaries | Plain-language summary per incident from templates. Interface left open for a local model later | Pipeline |
 
 ## Data flow: one attack
