@@ -19,6 +19,9 @@ Anything listening on port 22 of a public IP gets attacked within hours: passwor
 uv sync
 make lint test
 
+# Fetch the shipped logs from the bucket into data/ (AWS CLI, your profile; never deletes)
+uv run honeylab pull --profile <your-profile>
+
 # Summarise the sessions in Cowrie logs (plain or .gz, files or folders).
 # Attacker IPs are never printed.
 uv run honeylab sessions data/ --list
