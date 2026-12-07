@@ -100,3 +100,10 @@ def test_role_can_only_go_to_ec2_and_only_get_the_ssm_policy():
     }
     attach = by_sid["OnlyTheSsmManagedPolicyMayBeAttached"]["Condition"]["ArnEquals"]
     assert attach == {"iam:PolicyARN": "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"}
+
+
+def test_runbook_resource_count_matches_the_terraform():
+    text = "\n".join(p.read_text(encoding="utf-8") for p in INFRA.glob("*.tf"))
+    count = len(re.findall(r'^resource\s+"', text, flags=re.M))
+    runbook = (INFRA.parent / "docs" / "DEPLOY.md").read_text(encoding="utf-8")
+    assert f"{count} to add" in runbook, f"docs/DEPLOY.md should say {count} to add"

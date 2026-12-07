@@ -33,7 +33,7 @@ typed by hand, and `terraform apply` is the only step that starts spending money
 ```bash
 cd infra
 terraform init
-terraform plan -out=honeylab.tfplan     # read it: ~25 resources, all named honeylab-*
+terraform plan -out=honeylab.tfplan     # read it: 28 to add, nothing to change or destroy
 terraform apply honeylab.tfplan
 ```
 
