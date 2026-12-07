@@ -163,3 +163,12 @@ def test_whole_page_passes_the_guard_with_hostile_logs():
     assert find_addresses(page) == []
     assert "script" not in {t for t, _ in parse(page)}
     assert "onload" not in {a for _, attrs in parse(page) for a in attrs}
+
+
+def test_axis_ticks_are_whole_numbers():
+    from honeylab.html import _nice_max, _ticks
+
+    for value in range(1, 2000):
+        top = _nice_max(value)
+        assert top % _ticks(top) == 0, top
+    assert [_ticks(t) for t in (1, 2, 5, 10, 20, 50)] == [1, 2, 5, 5, 5, 5]

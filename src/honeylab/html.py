@@ -143,6 +143,11 @@ def _nice_max(value: int) -> int:
         step *= 10
 
 
+def _ticks(top: int) -> int:
+    """How many equal steps divide the axis into whole numbers: 5 for 50, 4 for 20, 2 for 2."""
+    return next(n for n in (5, 4, 2, 1) if top % n == 0)
+
+
 def _bar_path(x: float, y: float, w: float, h: float, round_top: bool) -> str:
     """A bar from the baseline up; only its data end (the top) is rounded, 4px max."""
     r = min(4.0, w / 2, h) if round_top else 0.0
@@ -169,8 +174,9 @@ def _day_chart(report: Report) -> str:
     bar_w = max(2.0, min(28.0, band * 0.6))
     scale = plot_h / top
     parts = []
-    for i in range(5):  # recessive grid and y labels
-        value = top * i / 4
+    ticks = _ticks(top)
+    for i in range(ticks + 1):  # recessive grid and y labels, whole numbers only
+        value = top * i / ticks
         y = _TOP + plot_h - value * scale
         parts.append(
             f'<line x1="{_LEFT}" x2="{_W - _RIGHT}" y1="{y:.1f}" y2="{y:.1f}" stroke="var(--grid)"/>'
