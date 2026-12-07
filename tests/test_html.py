@@ -172,3 +172,10 @@ def test_axis_ticks_are_whole_numbers():
         top = _nice_max(value)
         assert top % _ticks(top) == 0, top
     assert [_ticks(t) for t in (1, 2, 5, 10, 20, 50)] == [1, 2, 5, 5, 5, 5]
+
+
+def test_bar_list_items_are_marked_for_screen_readers():
+    page = render(build_report([make_session(["uname -a"])]))
+    tags = parse(page)
+    assert any(a.get("role") == "list" for _, a in tags)
+    assert sum(a.get("role") == "listitem" for _, a in tags) == 1

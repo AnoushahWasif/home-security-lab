@@ -245,7 +245,7 @@ def _technique_bars(report: Report) -> str:
         return "<h2>ATT&amp;CK techniques</h2><p class=note>No technique was seen.</p>"
     top = max(r.sessions for r in rows)
     items = "".join(
-        f'<div class="bar-row" title="{escape(r.id)} {escape(r.name)}: {r.sessions} sessions ({r.share:.0%})">'
+        f'<div class="bar-row" role="listitem" title="{escape(r.id)} {escape(r.name)}: {r.sessions} sessions ({r.share:.0%})">'
         f'<div class="bar-label"><a href="{escape(r.url)}">{escape(r.id)}</a> {escape(r.name)}</div>'
         f'<div class="bar-track"><div class="bar" style="width:{max(r.sessions / top * 100, 0.5):.1f}%"></div></div>'
         f'<div class="bar-value">{r.sessions:,} <span class="note">({r.share:.0%})</span></div></div>'
