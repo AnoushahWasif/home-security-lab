@@ -11,7 +11,9 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
-from honeylab.attack import tag_sessions
+from honeylab.attack import Tag, tag_sessions
+from honeylab.campaigns import find_campaigns
+from honeylab.indicators import file_stats
 from honeylab.redact import defang
 from honeylab.sessions import Session
 
@@ -53,6 +55,25 @@ class Ranked:
     count: int
 
 
+@dataclass(frozen=True, slots=True)
+class CampaignRow:
+    id: str
+    sessions: int
+    sources: int
+    first_seen: datetime
+    last_seen: datetime
+    linked_by: tuple[str, ...]  # "key", "file", "shape"
+    techniques: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class FileRow:
+    sha256: str
+    sessions: int
+    sources: int
+    hosts: int
+
+
 @dataclass
 class Report:
     totals: Totals
@@ -61,6 +82,8 @@ class Report:
     usernames: list[Ranked] = field(default_factory=list)
     passwords: list[Ranked] = field(default_factory=list)
     pairs: list[Ranked] = field(default_factory=list)
+    campaigns: list[CampaignRow] = field(default_factory=list)
+    files: list[FileRow] = field(default_factory=list)
 
 
 def _totals(sessions: list[Session]) -> Totals:
@@ -104,10 +127,10 @@ def _days(sessions: list[Session]) -> list[DayCount]:
     return rows
 
 
-def _techniques(sessions: list[Session]) -> list[TechniqueRow]:
+def _techniques(sessions: list[Session], all_tags: list[list[Tag]]) -> list[TechniqueRow]:
     """Each technique with the number of sessions that showed it, most common first."""
     counts: dict[str, list] = {}
-    for tags in tag_sessions(sessions):
+    for tags in all_tags:
         for tag in tags:
             entry = counts.setdefault(tag.technique.id, [tag.technique, 0])
             entry[1] += 1
@@ -120,13 +143,33 @@ def _ranked(counter: Counter, top: int) -> list[Ranked]:
     return [Ranked(defang(label), n) for label, n in ordered]
 
 
+def _campaigns(sessions: list[Session], tags_of: dict[int, list[Tag]], top: int):
+    rows = []
+    for c in find_campaigns(sessions)[:top]:
+        kinds = sorted({kind for kind, _ in c.links}, key=["key", "file", "shape"].index)
+        techniques = sorted({t.technique.id for s in c.sessions for t in tags_of[id(s)]})
+        rows.append(
+            CampaignRow(
+                c.id, len(c.sessions), c.sources, c.first_seen, c.last_seen,
+                tuple(kinds), tuple(techniques),
+            )
+        )  # fmt: skip
+    return rows
+
+
 def build_report(sessions: list[Session], top: int = 20) -> Report:
     logins = [a for s in sessions for a in s.logins]
+    all_tags = tag_sessions(sessions)
+    tags_of = {id(s): t for s, t in zip(sessions, all_tags, strict=True)}
     return Report(
         _totals(sessions),
         _days(sessions),
-        _techniques(sessions),
+        _techniques(sessions, all_tags),
         usernames=_ranked(Counter(a.username for a in logins), top),
         passwords=_ranked(Counter(a.password for a in logins), top),
         pairs=_ranked(Counter(f"{a.username} / {a.password}" for a in logins), top),
+        campaigns=_campaigns(sessions, tags_of, top),
+        files=[
+            FileRow(f.shasum, f.sessions, f.sources, f.hosts) for f in file_stats(sessions)[:top]
+        ],
     )
