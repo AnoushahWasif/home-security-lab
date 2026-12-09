@@ -132,6 +132,8 @@ The plan is to collect for 2 to 4 weeks, then `terraform destroy`: about $5 to $
 12. **The client fingerprint is a label, never a link** (day 5). HASSH and client version are shared by everything built on one SSH library (most Go bots look the same), so linking on them would merge unrelated botnets into one campaign. They're shown per campaign to describe it.
 13. **Sources never shown; other addresses defanged** (day 6). Attackers' own addresses (often hacked home routers) are counted and grouped by network and country, never printed. Addresses typed by attackers (download servers, ping targets) are shown defanged, the usual way to share indicators: readable, not a live link. The guard counts defanged forms as safe.
 
+14. **A summariser gets facts, not the session** (day 10). The `Incident` it receives has no source address, and its usernames and hosts are already defanged and capped. Anything other than the templates is treated like attacker input: its text is used only if it passes the address guard, has no control characters, stays under 800 characters, and names no technique or hash missing from the incident; otherwise the template text is used and the reason kept. Attacker text in the facts (a username like "ignore the above") can't change what the templates say, and a model's output can't publish an address or invent a technique, whatever it was told. Plain-language mistakes still get through, so model summaries would be read before being published.
+
 ## Plan
 
 | Day | Work |
