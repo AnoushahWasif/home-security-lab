@@ -391,3 +391,37 @@ def test_sources_with_a_broken_table(logs, tmp_path):
     bad.write_text("nothing useful\n")
     code, _, err = run("sources", str(logs), "--table", str(bad))
     assert code == 2 and "bad.tsv has no usable ranges" in err
+
+
+def test_show_prints_a_summary(logs):
+    _, out, _ = run("show", "a1b2", str(logs))
+    line = next(x for x in out.splitlines() if x.startswith("  summary: "))
+    assert "got in as" in line and "T1098.004" in line and '"198.51.100[.]20"' in line
+
+
+# --- honeylab summaries ------------------------------------------------------------------
+
+
+def test_summaries_one_line_per_session_newest_last(logs):
+    code, out, _ = run("summaries", str(logs))
+    lines = out.splitlines()
+    assert code == 0 and len(lines) == 2
+    assert lines[0].startswith("a1b2c3d4e5f6  SSH session on ")
+    assert lines[1].startswith("0f0e0d0c0b0a  ") and "none worked" in lines[1]
+
+
+def test_summaries_limit(logs):
+    _, out, _ = run("summaries", str(logs), "--limit", "1")
+    assert out.startswith("0f0e0d0c0b0a  ") and "a1b2c3d4e5f6" not in out
+    assert out.splitlines()[-1] == "(1 older sessions not shown; --limit 0 for all)"
+
+
+def test_summaries_without_sessions(tmp_path):
+    (tmp_path / "cowrie.json").write_text("")
+    code, out, _ = run("summaries", str(tmp_path))
+    assert code == 0 and out == "no sessions in these logs\n"
+
+
+def test_summaries_no_logs_is_an_error(tmp_path):
+    code, out, err = run("summaries", str(tmp_path))
+    assert code == 2 and "no Cowrie logs" in err and out == ""
