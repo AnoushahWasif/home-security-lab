@@ -15,6 +15,7 @@ from honeylab.attack import Tag, tag_sessions
 from honeylab.campaigns import Campaign, find_campaigns
 from honeylab.events import safe_text
 from honeylab.html import render
+from honeylab.incident import build_incidents, incident
 from honeylab.indicators import file_stats, installed_keys
 from honeylab.origins import TableError, count_by, load_table, table_path
 from honeylab.pull import bucket_from_terraform, sync_command
@@ -23,6 +24,7 @@ from honeylab.redact import defang, find_addresses
 from honeylab.report import build_report, to_dict
 from honeylab.sessions import Session, build_sessions
 from honeylab.shapes import session_shape
+from honeylab.summarise import summarise
 
 
 def _attacker(text: str, limit: int) -> str:
@@ -141,6 +143,7 @@ def _show_one(s: Session, out: TextIO, tags: list[Tag], campaign: Campaign | Non
         file=out,
     )
     print(f"  client {_attacker(s.client_version or '?', 80)}, hassh {s.hassh or '?'}", file=out)
+    print(f"  summary: {summarise(incident(s, tags, campaign)).text}", file=out)
     sections = [
         (
             "logins",
@@ -195,6 +198,21 @@ def _show(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         if i:
             print(file=out)
         _show_one(s, out, tags_of[id(s)], campaign_of.get(id(s)))
+    return 0
+
+
+def _summaries(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    if not _logs_found(args.paths, err):
+        return 2
+    incidents = build_incidents(build_sessions(read_events(args.paths)))
+    if not incidents:
+        print("no sessions in these logs", file=out)
+        return 0
+    start = 0 if args.limit <= 0 else max(0, len(incidents) - args.limit)
+    for found in incidents[start:]:
+        print(f"{found.id}  {summarise(found).text}", file=out)
+    if start:
+        print(f"({start} older sessions not shown; --limit 0 for all)", file=out)
     return 0
 
 
@@ -432,6 +450,15 @@ def main(
     show.add_argument("session", help="session id, or the start of one")
     show.add_argument("paths", nargs="+", type=Path, help="log files or folders")
 
+    summaries = commands.add_parser(
+        "summaries",
+        help="one plain-language summary per session",
+        description="Summarise each session in a sentence or two, newest last. No source "
+        "addresses; typed addresses and URLs are defanged.",
+    )
+    summaries.add_argument("paths", nargs="+", type=Path, help="log files or folders")
+    summaries.add_argument("--limit", type=int, default=50, help="sessions to list (0: all)")
+
     downloads = commands.add_parser(
         "downloads",
         help="every downloaded file by hash, with how widely it was seen",
@@ -497,6 +524,8 @@ def main(
         return _sessions(args, out, err)
     if args.command == "show":
         return _show(args, out, err)
+    if args.command == "summaries":
+        return _summaries(args, out, err)
     if args.command == "downloads":
         return _downloads(args, out, err)
     if args.command == "campaigns":

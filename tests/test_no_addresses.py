@@ -127,6 +127,7 @@ def every_command(folder: Path) -> list[list[str]]:
         ["sources", logs, "--table", table],
         ["sources", logs, "--table", table, "--by", "country"],
         ["show", "0", logs],  # every session id starts with 0
+        ["summaries", logs, "--limit", "0"],
     ]
     listing = run("campaigns", logs)
     commands += [["campaigns", logs, "--id", line.split()[0]] for line in listing.splitlines()[1:]]
