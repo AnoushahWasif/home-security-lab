@@ -98,7 +98,7 @@ class FileStats:
     hosts: int  # distinct hosts in those URLs: many hosts, one hash = a botnet's mirrors
 
 
-def _host(url: str) -> str | None:
+def url_host(url: str) -> str | None:
     try:
         return urlsplit(url).hostname
     except ValueError:  # attacker text: "http://[::1/x" makes urlsplit raise
@@ -128,7 +128,7 @@ def file_stats(sessions: list[Session]) -> list[FileStats]:
             min(e["times"]),
             max(e["times"]),
             len(e["urls"]),
-            len({_host(u) for u in e["urls"]} - {None}),
+            len({url_host(u) for u in e["urls"]} - {None}),
         )
         for shasum, e in seen.items()
     ]

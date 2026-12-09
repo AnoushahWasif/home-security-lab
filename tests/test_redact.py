@@ -60,3 +60,20 @@ def test_defanged_text_passes_the_guard():
 
     text = "wget http://198.51.100.20/x; tftp 203.0.113.9; ping 2001:db8::42"
     assert find_addresses(text) and not find_addresses(defang(text))
+
+
+@pytest.mark.parametrize(
+    ("host", "shown"),
+    [
+        ("198.51.100.20", "198.51.100[.]20"),
+        ("evil.example", "evil[.]example"),
+        ("cdn.evil.example", "cdn.evil[.]example"),
+        ("2001:db8::1", "2001[:]db8[:][:]1"),
+        ("localhost", "localhost"),
+    ],
+)
+def test_defang_host(host, shown):
+    from honeylab.redact import defang_host, find_addresses
+
+    assert defang_host(host) == shown
+    assert find_addresses(defang_host(host)) == []

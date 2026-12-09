@@ -21,6 +21,11 @@ def _defang_host_dot(text: str) -> str:
     return f"{head}[.]{tail}" if dot else text
 
 
+def defang_host(host: str) -> str:
+    """A host on its own (a URL's hostname), defanged the way it would be inside the URL."""
+    return host.replace(":", "[:]") if ":" in host else _defang_host_dot(host)
+
+
 def _defang_url(match: re.Match[str]) -> str:
     url = match.group()
     scheme = _SCHEME.match(url)
